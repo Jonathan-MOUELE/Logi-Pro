@@ -30,8 +30,28 @@ public static class FfmpegBridge
         }
     }
 
-    public static string? FindFfmpegPath() => FindExecutable(OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
-    public static string? FindFfprobePath() => FindExecutable(OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+    public static string? CustomFfmpegPath { get; set; }
+
+    public static string? FindFfmpegPath()
+    {
+        if (!string.IsNullOrWhiteSpace(CustomFfmpegPath) && File.Exists(CustomFfmpegPath))
+            return CustomFfmpegPath;
+        return FindExecutable(OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+    }
+
+    public static string? FindFfprobePath()
+    {
+        if (!string.IsNullOrWhiteSpace(CustomFfmpegPath))
+        {
+            string? dir = Path.GetDirectoryName(CustomFfmpegPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                string probe = Path.Combine(dir, OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+                if (File.Exists(probe)) return probe;
+            }
+        }
+        return FindExecutable(OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe");
+    }
 
     public static bool IsFfmpegAvailable => FindFfmpegPath() != null;
 
@@ -55,12 +75,17 @@ public static class FfmpegBridge
             }
         }
 
-        // 3. Standard OS installation locations
+        // 3. Standard OS installation locations (including WinGet, Scoop, Chocolatey, Homebrew)
+        string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string userProf = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string[] commonDirs = OperatingSystem.IsWindows()
             ? [
                 @"C:\ffmpeg\bin",
                 @"C:\Program Files\ffmpeg\bin",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")
+                @"C:\ProgramData\chocolatey\bin",
+                Path.Combine(userProf, "scoop", "shims"),
+                Path.Combine(localApp, "Microsoft", "WinGet", "Links"),
+                Path.Combine(localApp, "Programs", "OpenCraft Studio", "tools")
             ]
             : ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
 
@@ -71,6 +96,23 @@ public static class FfmpegBridge
             if (File.Exists(candidate)) return candidate;
         }
 
+        if (OperatingSystem.IsWindows())
+        {
+            string wingetPkgs = Path.Combine(localApp, "Microsoft", "WinGet", "Packages");
+            if (Directory.Exists(wingetPkgs))
+            {
+                try
+                {
+                    foreach (string dir in Directory.EnumerateDirectories(wingetPkgs, "*FFmpeg*"))
+                    {
+                        string? found = Directory.EnumerateFiles(dir, fileName, SearchOption.AllDirectories).FirstOrDefault();
+                        if (!string.IsNullOrEmpty(found)) return found;
+                    }
+                }
+                catch { }
+            }
+        }
+
         return null;
     }
 
@@ -78,6 +120,17 @@ public static class FfmpegBridge
     {
         if (!File.Exists(filePath))
             return new MediaProbeResult(false, 1920, 1080, 30, 5, false, "Fichier introuvable.");
+
+        if (MediaFormats.InferMediaKind(filePath) == MediaKind.Image)
+        {
+            try
+            {
+                using var codec = SKCodec.Create(filePath);
+                if (codec != null)
+                    return new MediaProbeResult(true, codec.Info.Width, codec.Info.Height, 30, 5.0, false, "Image analysée nativement.");
+            }
+            catch { }
+        }
 
         string? ffprobe = FindFfprobePath();
         if (ffprobe == null)

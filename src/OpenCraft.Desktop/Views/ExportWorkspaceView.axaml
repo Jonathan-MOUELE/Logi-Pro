@@ -73,11 +73,19 @@
         </Grid>
 
         <Border Classes="card" Padding="12" Margin="0,8,0,0">
-          <StackPanel Spacing="4">
-            <TextBlock Text="Moteur d'export" FontWeight="SemiBold" FontSize="12"/>
-            <TextBlock Text="{Binding FfmpegStatusText}" FontSize="11.5" Foreground="#93C5FD"/>
-            <TextBlock Text="Note : l'export PNG, JPEG, WebP et Séquence PNG fonctionne nativement via SkiaSharp même sans FFmpeg. Pour MP4/MOV/WebM, installez FFmpeg dans votre PATH ou dans le dossier tools/."
-                       FontSize="11" Foreground="#9CA3B5" TextWrapping="Wrap"/>
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="Moteur d'export" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" Classes="studio" Padding="8,4" Click="OnLocateFfmpegClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <ctrl:LucideIcon Icon="folder" Size="12" Brush="#00D1E0"/>
+                  <TextBlock Text="Localiser ffmpeg.exe..." FontSize="11"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+            <TextBlock Text="{Binding FfmpegStatusText}" FontSize="11.5" Foreground="#38BDF8"/>
+            <TextBlock Text="Note : l'export PNG, JPEG, WebP et Séquence PNG fonctionne nativement via SkiaSharp même sans FFmpeg. Pour MP4/MOV/WebM, installez FFmpeg (winget install Gyan.FFmpeg) ou sélectionnez ffmpeg.exe ci-dessus."
+                       FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
       </StackPanel>

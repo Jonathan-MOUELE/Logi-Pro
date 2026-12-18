@@ -238,27 +238,38 @@ public sealed class SkiaViewportControl : Control
         InvalidateVisual();
     }
 
+    public void UpdateInAppDrag(StudioDragPayload payload)
+    {
+        if (payload.Kind == StudioDragKind.PhotoLayer) return;
+        _dropOverlayLabel = payload.Kind switch
+        {
+            StudioDragKind.Lut => $"Appliquer filtre : {payload.Label}",
+            StudioDragKind.Effect => $"Ajouter effet GPU : {payload.Label}",
+            StudioDragKind.Transition => $"Appliquer transition : {payload.Label}",
+            StudioDragKind.Motion => $"Appliquer animation : {payload.Label}",
+            StudioDragKind.TextPreset => $"Ajouter titre : {payload.Label}",
+            StudioDragKind.PhotoFilter => $"Appliquer filtre photo : {payload.Label}",
+            _ => $"Déposer : {payload.Label}"
+        };
+        InvalidateVisual();
+    }
+
+    public void ClearDragPreview()
+    {
+        if (_dropOverlayLabel == null) return;
+        _dropOverlayLabel = null;
+        InvalidateVisual();
+    }
+
+    public void CommitInAppDrag(StudioDragPayload payload)
+    {
+        ClearDragPreview();
+        if (payload.Kind != StudioDragKind.PhotoLayer)
+            AssetDropped?.Invoke(this, payload);
+    }
+
     private void OnViewportDragOver(object? sender, DragEventArgs e)
     {
-        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
-        if (payload != null && payload.Kind != StudioDragKind.PhotoLayer)
-        {
-            e.DragEffects = DragDropEffects.Copy;
-            e.Handled = true;
-            _dropOverlayLabel = payload.Kind switch
-            {
-                StudioDragKind.Lut => $"Appliquer filtre : {payload.Label}",
-                StudioDragKind.Effect => $"Ajouter effet GPU : {payload.Label}",
-                StudioDragKind.Transition => $"Appliquer transition : {payload.Label}",
-                StudioDragKind.Motion => $"Appliquer animation : {payload.Label}",
-                StudioDragKind.TextPreset => $"Ajouter titre : {payload.Label}",
-                StudioDragKind.PhotoFilter => $"Appliquer filtre photo : {payload.Label}",
-                _ => $"Déposer : {payload.Label}"
-            };
-            InvalidateVisual();
-            return;
-        }
-
         if (StudioDragDrop.HasExternalFiles(e.DataTransfer))
         {
             e.DragEffects = DragDropEffects.Copy;
@@ -274,25 +285,11 @@ public sealed class SkiaViewportControl : Control
         e.DragEffects = DragDropEffects.None;
     }
 
-    private void OnViewportDragLeave(object? sender, DragEventArgs e)
-    {
-        _dropOverlayLabel = null;
-        InvalidateVisual();
-    }
+    private void OnViewportDragLeave(object? sender, DragEventArgs e) => ClearDragPreview();
 
     private void OnViewportDrop(object? sender, DragEventArgs e)
     {
-        _dropOverlayLabel = null;
-        InvalidateVisual();
-
-        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
-        if (payload != null && payload.Kind != StudioDragKind.PhotoLayer)
-        {
-            e.Handled = true;
-            AssetDropped?.Invoke(this, payload);
-            return;
-        }
-
+        ClearDragPreview();
         var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
         if (paths.Count > 0)
         {

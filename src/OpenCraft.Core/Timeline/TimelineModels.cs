@@ -151,6 +151,33 @@ public sealed class MediaAsset
     };
 }
 
+public enum SpeedRampPreset
+{
+    Constant,
+    Montage,
+    HeroMoment,
+    BulletTime,
+    FlashIn,
+    FlashOut,
+    JumpCut
+}
+
+public sealed class TimelineMarker
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public double TimeSeconds { get; set; }
+    public string Label { get; set; } = "Marqueur";
+    public string ColorHex { get; set; } = "#00D1E0";
+
+    public TimelineMarker Clone() => new()
+    {
+        Id = Id,
+        TimeSeconds = TimeSeconds,
+        Label = Label,
+        ColorHex = ColorHex
+    };
+}
+
 public sealed class ClipTransform
 {
     public float PositionX { get; set; }
@@ -183,7 +210,11 @@ public sealed class TimelineClip
     public double SourceInSeconds { get; set; }
     public double DurationSeconds { get; set; } = 4.0;
     public double Speed { get; set; } = 1.0;
+    public bool Reversed { get; set; }
+    public bool IsFrozen { get; set; }
+    public SpeedRampPreset SpeedRamp { get; set; } = SpeedRampPreset.Constant;
     public float Volume { get; set; } = 1.0f;
+    public float AudioPan { get; set; }
     public double AudioFadeInSec { get; set; }
     public double AudioFadeOutSec { get; set; }
     public bool Muted { get; set; }
@@ -200,6 +231,31 @@ public sealed class TimelineClip
     public Dictionary<string, KeyframeTrack> TransformKeyframes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public double EndSeconds => StartSeconds + DurationSeconds;
+
+    public double EvaluateSourceTime(double localTime, double assetDuration)
+    {
+        if (IsFrozen) return Math.Max(0, SourceInSeconds);
+        double dur = Math.Max(0.05, DurationSeconds);
+        double u = Math.Clamp(localTime / dur, 0.0, 1.0);
+
+        double warpedU = SpeedRamp switch
+        {
+            SpeedRampPreset.Montage => u < 0.25 ? u * 2.2 : u < 0.75 ? 0.55 + (u - 0.25) * 0.45 : 0.775 + (u - 0.75) * 0.9,
+            SpeedRampPreset.HeroMoment => u < 0.35 ? u * 1.45 : u < 0.65 ? 0.5075 + (u - 0.35) * 0.35 : 0.6125 + (u - 0.65) * 1.1,
+            SpeedRampPreset.BulletTime => 0.5 + 0.5 * Math.Pow(Math.Abs(2.0 * u - 1.0), 1.85) * Math.Sign(2.0 * u - 1.0),
+            SpeedRampPreset.FlashIn => Math.Pow(u, 0.55),
+            SpeedRampPreset.FlashOut => Math.Pow(u, 1.8),
+            SpeedRampPreset.JumpCut => Math.Floor(u * 8.0) / 8.0 + (u * 8.0 - Math.Floor(u * 8.0)) * 0.6,
+            _ => u
+        };
+        warpedU = Math.Clamp(warpedU, 0.0, 1.0);
+
+        double span = dur * Math.Max(0.05, Speed);
+        double offset = Reversed ? (1.0 - warpedU) * span : warpedU * span;
+        double src = SourceInSeconds + offset;
+        if (assetDuration > 0.05) src = Math.Clamp(src, 0, Math.Max(0, assetDuration - 0.01));
+        return Math.Max(0, src);
+    }
 
     public float GetEvaluatedTransformParam(string key, double localTimeSeconds, float fallback)
     {
@@ -218,7 +274,11 @@ public sealed class TimelineClip
         SourceInSeconds = SourceInSeconds,
         DurationSeconds = DurationSeconds,
         Speed = Speed,
+        Reversed = Reversed,
+        IsFrozen = IsFrozen,
+        SpeedRamp = SpeedRamp,
         Volume = Volume,
+        AudioPan = AudioPan,
         AudioFadeInSec = AudioFadeInSec,
         AudioFadeOutSec = AudioFadeOutSec,
         Muted = Muted,
@@ -244,6 +304,8 @@ public sealed class TimelineTrack
     public bool Solo { get; set; }
     public bool Locked { get; set; }
     public bool Visible { get; set; } = true;
+    public float Volume { get; set; } = 1.0f;
+    public float Pan { get; set; }
     public List<TimelineClip> Clips { get; set; } = [];
 
     public TimelineTrack Clone() => new()
@@ -255,6 +317,8 @@ public sealed class TimelineTrack
         Solo = Solo,
         Locked = Locked,
         Visible = Visible,
+        Volume = Volume,
+        Pan = Pan,
         Clips = Clips.Select(c => c.Clone()).ToList()
     };
 }
@@ -270,7 +334,9 @@ public sealed class TimelineModel
     public double? InPointSeconds { get; set; }
     public double? OutPointSeconds { get; set; }
     public string? SelectedClipId { get; set; }
+    public float MasterVolume { get; set; } = 1.0f;
     public ColorGradeSettings MasterGrade { get; set; } = new();
+    public List<TimelineMarker> Markers { get; set; } = [];
     public List<TimelineTrack> Tracks { get; set; } = [];
 
     public double TotalDurationSeconds
@@ -316,7 +382,9 @@ public sealed class TimelineModel
         InPointSeconds = InPointSeconds,
         OutPointSeconds = OutPointSeconds,
         SelectedClipId = SelectedClipId,
+        MasterVolume = MasterVolume,
         MasterGrade = MasterGrade.Clone(),
+        Markers = Markers.Select(m => m.Clone()).ToList(),
         Tracks = Tracks.Select(t => t.Clone()).ToList()
     };
 }

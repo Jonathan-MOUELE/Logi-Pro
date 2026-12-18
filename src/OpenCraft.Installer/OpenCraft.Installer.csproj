@@ -6,10 +6,14 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RootNamespace>OpenCraft.Installer</RootNamespace>
     <AssemblyName>OpenCraftStudio-Setup</AssemblyName>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="AppIcon.png">
+      <LogicalName>AppIcon.png</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="..\..\dist\win-x64-payload.zip" Condition="Exists('..\..\dist\win-x64-payload.zip')">
       <LogicalName>OpenCraftPayload.zip</LogicalName>
     </EmbeddedResource>

@@ -5,7 +5,7 @@
              xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.EditWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Grid RowDefinitions="*,5,264">
+  <Grid RowDefinitions="*,5,268">
     <!-- Top 3-Column Resizable CapCut Workspace: Left Asset Gallery | Player | Right Inspector -->
     <Grid Grid.Row="0" ColumnDefinitions="408,5,*,5,296" Margin="6,6,6,0">
       <!-- Left CapCut Asset Drawer (Media / Text / Transitions / Filters / Effects / Motion) -->
@@ -55,6 +55,7 @@
                                 dnd:StudioDragDrop.DragKind="Media"
                                 dnd:StudioDragDrop.DragId="{Binding Id}"
                                 dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                                dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                                 ToolTip.Tip="Glissez vers la timeline ou cliquez + Timeline">
                           <StackPanel Spacing="4">
                             <Border Classes="dragThumb" Height="78">
@@ -110,6 +111,7 @@
                               dnd:StudioDragDrop.DragKind="TextPreset"
                               dnd:StudioDragDrop.DragId="{Binding PresetId}"
                               dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                               ToolTip.Tip="Glissez sur la timeline (T1) ou cliquez"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddTextTemplateCommand}"
                               CommandParameter="{Binding PresetId}">
@@ -164,6 +166,7 @@
                               dnd:StudioDragDrop.DragKind="Transition"
                               dnd:StudioDragDrop.DragId="{Binding Type}"
                               dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                               ToolTip.Tip="Glissez sur le bord gauche ou droit d'un clip"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyTransitionToSelectedCommand}"
                               CommandParameter="{Binding Type}">
@@ -200,6 +203,7 @@
                             dnd:StudioDragDrop.DragKind="Lut"
                             dnd:StudioDragDrop.DragId="{Binding Id}"
                             dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                            dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                             ToolTip.Tip="Glissez sur un clip ou dans le lecteur"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyLutPresetCommand}"
                             CommandParameter="{Binding Id}">
@@ -247,6 +251,7 @@
                               dnd:StudioDragDrop.DragKind="Effect"
                               dnd:StudioDragDrop.DragId="{Binding Type}"
                               dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                               ToolTip.Tip="Glissez sur un clip ou dans le lecteur"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
                               CommandParameter="{Binding Type}">
@@ -313,33 +318,39 @@
             </StackPanel>
           </Grid>
 
-          <Grid Grid.Row="1">
-            <ctrl:SkiaViewportControl x:Name="ViewportControl"
-                                      ShowSplitComparison="{Binding ShowSplitComparison}"
-                                      SplitPosition="{Binding SplitPosition, Mode=TwoWay}"
-                                      ShowSafeAreas="{Binding ShowSafeAreas}"
-                                      EnableTransformOverlay="{Binding IsEditTransformOverlayActive}"
-                                      TransformPosX="{Binding ClipPosX, Mode=OneWay}"
-                                      TransformPosY="{Binding ClipPosY, Mode=OneWay}"
-                                      TransformScaleX="{Binding ClipScaleX, Mode=OneWay}"
-                                      TransformScaleY="{Binding ClipScaleY, Mode=OneWay}"
-                                      ProjectWidth="{Binding ProjectWidth}"
-                                      ProjectHeight="{Binding ProjectHeight}"/>
-            <Border IsVisible="{Binding IsTimelineEmpty}" Background="#14161D" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10"
-                    Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
-              <StackPanel Spacing="10" HorizontalAlignment="Center">
-                <ctrl:LucideIcon Icon="upload" Size="26" Brush="#00C6D7" HorizontalAlignment="Center"/>
-                <TextBlock Text="Déposez vos médias ici" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/>
-                <TextBlock Text="Glissez-déposez vos vidéos, photos ou musiques dans cette fenêtre ou cliquez ci-dessous pour démarrer."
-                           FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center"/>
-                <Button Classes="primary" HorizontalAlignment="Center" Click="OnImportMediaFilesClick">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <ctrl:LucideIcon Icon="plus" Size="13" Brush="#080A0D"/>
-                    <TextBlock Text="Importer fichiers"/>
-                  </StackPanel>
-                </Button>
-              </StackPanel>
-            </Border>
+          <Grid Grid.Row="1" ColumnDefinitions="*,26">
+            <Grid Grid.Column="0">
+              <ctrl:SkiaViewportControl x:Name="ViewportControl"
+                                        ShowSplitComparison="{Binding ShowSplitComparison}"
+                                        SplitPosition="{Binding SplitPosition, Mode=TwoWay}"
+                                        ShowSafeAreas="{Binding ShowSafeAreas}"
+                                        EnableTransformOverlay="{Binding IsEditTransformOverlayActive}"
+                                        TransformPosX="{Binding ClipPosX, Mode=OneWay}"
+                                        TransformPosY="{Binding ClipPosY, Mode=OneWay}"
+                                        TransformScaleX="{Binding ClipScaleX, Mode=OneWay}"
+                                        TransformScaleY="{Binding ClipScaleY, Mode=OneWay}"
+                                        ProjectWidth="{Binding ProjectWidth}"
+                                        ProjectHeight="{Binding ProjectHeight}"/>
+              <Border IsVisible="{Binding IsTimelineEmpty}" Background="#11131B" BorderBrush="#242A3B" BorderThickness="1" CornerRadius="10"
+                      Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+                <StackPanel Spacing="10" HorizontalAlignment="Center">
+                  <ctrl:LucideIcon Icon="upload" Size="26" Brush="#00D1E0" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Déposez vos médias ici" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Glissez-déposez vos vidéos, photos ou musiques dans cette fenêtre ou sur la timeline ci-dessous."
+                             FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap" TextAlignment="Center"/>
+                  <Button Classes="primary" HorizontalAlignment="Center" Click="OnImportMediaFilesClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <ctrl:LucideIcon Icon="plus" Size="13" Brush="#070A0F"/>
+                      <TextBlock Text="Importer fichiers"/>
+                    </StackPanel>
+                  </Button>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <ctrl:AudioMeterControl Grid.Column="1" Margin="6,0,0,0"
+                                    LeftLevel="{Binding AudioMeterLeft}"
+                                    RightLevel="{Binding AudioMeterRight}"
+                                    ToolTip.Tip="VU-mètre stéréo temps réel (L/R)"/>
           </Grid>
 
           <!-- Player Bottom Transport + 14-Ratio + 4K Quality Bar -->
@@ -363,7 +374,7 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <ComboBox ItemsSource="{Binding PreviewQualityOptions}" SelectedIndex="{Binding SelectedQualityIndex}" Width="125" FontSize="11">
+              <ComboBox ItemsSource="{Binding PreviewQualityOptions}" SelectedIndex="{Binding SelectedQualityIndex}" Width="146" FontSize="11">
                 <ComboBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:PreviewQualityOptionVm">
                     <TextBlock Text="{Binding Label}" FontSize="11"/>
@@ -399,26 +410,55 @@
                 </Border>
                 <StackPanel IsVisible="{Binding HasSelectedClip}" Spacing="2">
                   <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
-                    <TextBlock Grid.Column="0" Text="{Binding SelectedClipName}" FontWeight="Bold" FontSize="12.5" Foreground="#00C6D7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="0" Text="{Binding SelectedClipName}" FontWeight="Bold" FontSize="12.5" Foreground="#00D1E0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <Button Grid.Column="1" Classes="tool" Padding="6,2" Command="{Binding ResetSelectedClipTransformCommand}" ToolTip.Tip="Réinitialiser transformation">
                       <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
                     </Button>
                   </Grid>
-                  <TextBlock Text="{Binding ClipPosX, StringFormat='Position X : {0:F0} px'}" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ClipPosX, StringFormat='Position X : {0:F0} px'}" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="4,1" Command="{Binding AddTransformKeyframeCommand}" CommandParameter="positionX" ToolTip.Tip="Ajouter image-clé Position X">
+                      <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#F59E0B"/>
+                    </Button>
+                  </Grid>
                   <Slider Minimum="-960" Maximum="960" Value="{Binding ClipPosX}"/>
-                  <TextBlock Text="{Binding ClipPosY, StringFormat='Position Y : {0:F0} px'}" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ClipPosY, StringFormat='Position Y : {0:F0} px'}" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="4,1" Command="{Binding AddTransformKeyframeCommand}" CommandParameter="positionY" ToolTip.Tip="Ajouter image-clé Position Y">
+                      <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#F59E0B"/>
+                    </Button>
+                  </Grid>
                   <Slider Minimum="-540" Maximum="540" Value="{Binding ClipPosY}"/>
-                  <TextBlock Text="{Binding ClipScaleX, StringFormat='Échelle X : {0:F2}x'}" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ClipScaleX, StringFormat='Échelle X : {0:F2}x'}" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="4,1" Command="{Binding AddTransformKeyframeCommand}" CommandParameter="scaleX" ToolTip.Tip="Ajouter image-clé Échelle X">
+                      <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#F59E0B"/>
+                    </Button>
+                  </Grid>
                   <Slider Minimum="0.1" Maximum="3.0" Value="{Binding ClipScaleX}"/>
                   <TextBlock Text="{Binding ClipScaleY, StringFormat='Échelle Y : {0:F2}x'}" FontSize="11"/>
                   <Slider Minimum="0.1" Maximum="3.0" Value="{Binding ClipScaleY}"/>
-                  <TextBlock Text="{Binding ClipRotation, StringFormat='Rotation : {0:F1}°'}" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ClipRotation, StringFormat='Rotation : {0:F1}°'}" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="4,1" Command="{Binding AddTransformKeyframeCommand}" CommandParameter="rotationDeg" ToolTip.Tip="Ajouter image-clé Rotation">
+                      <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#F59E0B"/>
+                    </Button>
+                  </Grid>
                   <Slider Minimum="-180" Maximum="180" Value="{Binding ClipRotation}"/>
-                  <TextBlock Text="{Binding ClipOpacity, StringFormat='Opacité : {0:P0}'}" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding ClipOpacity, StringFormat='Opacité : {0:P0}'}" FontSize="11" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="4,1" Command="{Binding AddTransformKeyframeCommand}" CommandParameter="opacity" ToolTip.Tip="Ajouter image-clé Opacité">
+                      <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#F59E0B"/>
+                    </Button>
+                  </Grid>
                   <Slider Minimum="0" Maximum="1" Value="{Binding ClipOpacity}"/>
                   <TextBlock Text="{Binding ClipSpeed, StringFormat='Vitesse : {0:F2}x'}" FontSize="11"/>
                   <Slider Minimum="0.25" Maximum="4.0" Value="{Binding ClipSpeed}"/>
-                  <TextBlock Text="Mode de fusion" FontSize="11"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                    <ComboBox Grid.Column="0" ItemsSource="{Binding AllSpeedRamps}" SelectedItem="{Binding ClipSpeedRamp}" HorizontalAlignment="Stretch" Margin="0,0,6,0" ToolTip.Tip="Courbe Speed Ramp"/>
+                    <CheckBox Grid.Column="1" Content="Inverser" IsChecked="{Binding ClipReversed}" FontSize="11"/>
+                  </Grid>
+                  <TextBlock Text="Mode de fusion" FontSize="11" Margin="0,2,0,0"/>
                   <ComboBox ItemsSource="{Binding AllBlendModes}" SelectedItem="{Binding ClipBlendMode}" HorizontalAlignment="Stretch"/>
                 </StackPanel>
               </StackPanel>
@@ -458,14 +498,20 @@
           </TabItem>
 
           <TabItem Header="Audio">
-            <StackPanel Spacing="8" Margin="0,8,0,0">
+            <StackPanel Spacing="7" Margin="0,8,0,0">
               <CheckBox Content="Couper le son (Muet)" IsChecked="{Binding ClipMuted}"/>
-              <TextBlock Text="{Binding ClipVolume, StringFormat='Volume : {0:P0}'}" FontSize="11.5"/>
+              <TextBlock Text="{Binding ClipVolume, StringFormat='Volume clip : {0:P0}'}" FontSize="11.5"/>
               <Slider Minimum="0" Maximum="2" Value="{Binding ClipVolume}"/>
+              <TextBlock Text="{Binding ClipAudioPan, StringFormat='Panoramique L/R : {0:F2}'}" FontSize="11.5"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding ClipAudioPan}"/>
               <TextBlock Text="{Binding ClipAudioFadeIn, StringFormat='Fondu Entrée : {0:F1} s'}" FontSize="11.5"/>
               <Slider Minimum="0" Maximum="5" Value="{Binding ClipAudioFadeIn}"/>
               <TextBlock Text="{Binding ClipAudioFadeOut, StringFormat='Fondu Sortie : {0:F1} s'}" FontSize="11.5"/>
               <Slider Minimum="0" Maximum="5" Value="{Binding ClipAudioFadeOut}"/>
+              <Border Height="1" Background="#23283A" Margin="0,4"/>
+              <TextBlock Classes="sectionTitle" Text="MIXEUR MASTER"/>
+              <TextBlock Text="{Binding MasterAudioVolume, StringFormat='Sortie Master : {0:P0}'}" FontSize="11.5" Foreground="#00D1E0"/>
+              <Slider Minimum="0" Maximum="2" Value="{Binding MasterAudioVolume}"/>
             </StackPanel>
           </TabItem>
 
@@ -533,7 +579,18 @@
               <Button Classes="tool" Command="{Binding TrimSelectedRightCommand}" ToolTip.Tip="Rogner à droite">
                 <ctrl:LucideIcon Icon="split-right" Size="14"/>
               </Button>
-              <Button Classes="tool" Command="{Binding DeleteSelectedClipCommand}" ToolTip.Tip="Supprimer le clip">
+              <Border Width="1" Height="16" Background="#262B3C" Margin="3,0"/>
+              <Button Classes="tool" Command="{Binding InsertFreezeFrameCommand}" ToolTip.Tip="Arrêt sur image (Freeze Frame)">
+                <ctrl:LucideIcon Icon="camera" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding ToggleReverseClipCommand}" ToolTip.Tip="Inverser lecture (Reverse)">
+                <ctrl:LucideIcon Icon="rotate-ccw" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding AddTimelineMarkerCommand}" ToolTip.Tip="Poser un marqueur DaVinci (M)">
+                <ctrl:LucideIcon Icon="bookmark" Size="14" Brush="#F59E0B"/>
+              </Button>
+              <Border Width="1" Height="16" Background="#262B3C" Margin="3,0"/>
+              <Button Classes="tool" Command="{Binding DeleteSelectedClipCommand}" ToolTip.Tip="Supprimer le clip (Suppr) • Shift+Suppr : Ripple">
                 <ctrl:LucideIcon Icon="trash" Size="14"/>
               </Button>
             </StackPanel>
@@ -554,11 +611,12 @@
           </Grid>
         </Border>
 
-        <ctrl:TimelineCanvasControl x:Name="TimelineControl"
-                                    Grid.Row="1"
-                                    ToolMode="{Binding TimelineTool}"
-                                    ZoomLevel="{Binding TimelineZoom, Mode=TwoWay}"
-                                    SnapEnabled="{Binding SnapEnabled}"/>
+        <Border Grid.Row="1" Background="#01000000" DragDrop.AllowDrop="True">
+          <ctrl:TimelineCanvasControl x:Name="TimelineControl"
+                                      ToolMode="{Binding TimelineTool}"
+                                      ZoomLevel="{Binding TimelineZoom, Mode=TwoWay}"
+                                      SnapEnabled="{Binding SnapEnabled}"/>
+        </Border>
       </Grid>
     </Border>
   </Grid>

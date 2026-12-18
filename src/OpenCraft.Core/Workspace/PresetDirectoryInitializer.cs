@@ -10,12 +10,29 @@ public static class PresetDirectoryInitializer
 {
     public static void EnsureInitialized(AppWorkspaceConfig config, string? appBaseDirOverride = null)
     {
-        Directory.CreateDirectory(config.BaseDraftsFolder);
-        Directory.CreateDirectory(Path.Combine(config.BaseDraftsFolder, ".Trash"));
-        Directory.CreateDirectory(config.CacheFolder);
-        Directory.CreateDirectory(config.ProxiesFolder);
-        Directory.CreateDirectory(config.LogsFolder);
-        Directory.CreateDirectory(Path.Combine(AppWorkspaceConfig.GetAppDataRoot(), "Plugins"));
+        try
+        {
+            Directory.CreateDirectory(config.BaseDraftsFolder);
+            Directory.CreateDirectory(Path.Combine(config.BaseDraftsFolder, ".Trash"));
+            Directory.CreateDirectory(config.CacheFolder);
+            Directory.CreateDirectory(config.ProxiesFolder);
+            Directory.CreateDirectory(config.LogsFolder);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            string fallback = Path.Combine(AppContext.BaseDirectory, "UserWorkspace");
+            config.BaseDraftsFolder = Path.Combine(fallback, "Drafts");
+            config.PresetsFolder = Path.Combine(fallback, "Presets");
+            config.CacheFolder = Path.Combine(fallback, "Cache");
+            config.ProxiesFolder = Path.Combine(fallback, "Proxies");
+            config.LogsFolder = Path.Combine(fallback, "Logs");
+            Directory.CreateDirectory(config.BaseDraftsFolder);
+            Directory.CreateDirectory(Path.Combine(config.BaseDraftsFolder, ".Trash"));
+            Directory.CreateDirectory(config.CacheFolder);
+            Directory.CreateDirectory(config.ProxiesFolder);
+            Directory.CreateDirectory(config.LogsFolder);
+        }
+        try { Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(config.PresetsFolder) ?? AppWorkspaceConfig.GetAppDataRoot(), "Plugins")); } catch { }
 
         string presets = config.PresetsFolder;
         string fontsDir = Path.Combine(presets, "Fonts");

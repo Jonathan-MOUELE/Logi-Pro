@@ -30,6 +30,7 @@ public class WorkspaceAndInterchangeTests
                 PresetsFolder = Path.Combine(tempRoot, "Presets"),
                 CacheFolder = Path.Combine(tempRoot, "Cache"),
                 ProxiesFolder = Path.Combine(tempRoot, "Proxies"),
+                PluginsFolder = Path.Combine(tempRoot, "Plugins"),
                 LogsFolder = Path.Combine(tempRoot, "Logs")
             };
             PresetDirectoryInitializer.EnsureInitialized(cfg);

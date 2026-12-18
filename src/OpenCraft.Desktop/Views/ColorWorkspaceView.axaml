@@ -22,10 +22,18 @@
               <ComboBoxItem Content="Document Photo"/>
             </ComboBox>
             <CheckBox Content="Split A/B" IsChecked="{Binding ShowSplitComparison}" FontSize="11.5"/>
-            <Button Classes="studio" Content="Bypass Grade" Command="{Binding ToggleGradeBypassCommand}"/>
-            <Button Classes="studio" Content="Réinitialiser" Command="{Binding ResetColorGradeCommand}"/>
-            <Border Background="#222631" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
-              <TextBlock Text="{Binding ActiveLutName, StringFormat='LUT: {0}'}" FontSize="11" Foreground="#E89B3C"/>
+            <Button Classes="primary" Padding="9,4" Command="{Binding AutoBalanceColorCommand}" ToolTip.Tip="Équilibrage automatique exposition &amp; balance des blancs">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LucideIcon Icon="wand" Size="12" Brush="#070A0F"/>
+                <TextBlock Text="Auto" FontSize="11"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="studio" Content="Copier" Padding="8,4" Command="{Binding CopySelectedGradeCommand}"/>
+            <Button Classes="studio" Content="Coller" Padding="8,4" IsEnabled="{Binding HasCopiedColorGrade}" Command="{Binding PasteGradeToSelectedCommand}"/>
+            <Button Classes="studio" Content="Bypass" Padding="8,4" Command="{Binding ToggleGradeBypassCommand}"/>
+            <Button Classes="studio" Content="Reset" Padding="8,4" Command="{Binding ResetColorGradeCommand}"/>
+            <Border Background="#181D29" BorderBrush="#283044" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveLutName, StringFormat='LUT: {0}'}" FontSize="11" Foreground="#F59E0B"/>
             </Border>
           </StackPanel>
         </Grid>
@@ -187,6 +195,7 @@
                             dnd:StudioDragDrop.DragKind="Lut"
                             dnd:StudioDragDrop.DragId="{Binding Id}"
                             dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                            dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                             ToolTip.Tip="Glissez vers le lecteur ou cliquez Appliquer">
                       <StackPanel Spacing="4">
                         <Border Classes="dragThumb" Height="74">
@@ -210,6 +219,36 @@
               <Slider Minimum="0" Maximum="1" Value="{Binding LutIntensity}"/>
               <Button Classes="studio" Content="Charger un fichier .cube..." Click="OnLoadCubeLutClick"/>
               <Button Classes="studio" Content="Retirer la LUT" Command="{Binding ClearLutCommand}"/>
+            </StackPanel>
+          </Grid>
+        </TabItem>
+
+        <!-- Tab 5: Film Look Creator (DaVinci Resolve 19 Style) -->
+        <TabItem Header="Film Look Creator">
+          <Grid ColumnDefinitions="*,*,*" Margin="8,10,8,0">
+            <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,14,0">
+              <TextBlock Classes="sectionTitle" Text="TEXTURE PELLICULE 35MM"/>
+              <TextBlock Text="{Binding GradeGrain, StringFormat='Grain Cinéma 35mm : {0:P0}'}" FontSize="11.5"/>
+              <Slider Minimum="0" Maximum="1" Value="{Binding GradeGrain}"/>
+              <TextBlock Text="{Binding GradeHalation, StringFormat='Halation Pellicule : {0:F2}'}" FontSize="11.5"/>
+              <Slider Minimum="0" Maximum="1.5" Value="{Binding GradeHalation}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="6" Margin="7,0">
+              <TextBlock Classes="sectionTitle" Text="OPTIQUE &amp; DENSITÉ"/>
+              <TextBlock Text="{Binding GradeVignette, StringFormat='Vignette Optique : {0:F2}'}" FontSize="11.5"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding GradeVignette}"/>
+              <TextBlock Text="{Binding GradeVibrance, StringFormat='Densité Couleur (Vibrance) : {0:F2}'}" FontSize="11.5"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding GradeVibrance}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="8" Margin="14,0,0,0">
+              <TextBlock Classes="sectionTitle" Text="LOOKS CINÉMA 1-CLIC"/>
+              <UniformGrid Columns="2">
+                <Button Classes="studio" Content="Kodak 2383" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:kodak_2383"/>
+                <Button Classes="studio" Content="Fuji Eterna" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:fuji_eterna"/>
+                <Button Classes="studio" Content="Teal &amp; Orange" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:teal_orange"/>
+                <Button Classes="studio" Content="Bleach Bypass" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:bleach_bypass"/>
+              </UniformGrid>
+              <Button Classes="primary" Content="Auto-Balance IA Locale" HorizontalAlignment="Stretch" Command="{Binding AutoBalanceColorCommand}"/>
             </StackPanel>
           </Grid>
         </TabItem>

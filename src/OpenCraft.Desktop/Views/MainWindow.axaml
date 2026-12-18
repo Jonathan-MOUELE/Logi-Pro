@@ -6,48 +6,78 @@
         x:Class="OpenCraft.Desktop.Views.MainWindow"
         x:DataType="vm:StudioViewModel"
         Title="OpenCraft Studio"
-        Width="1480" Height="900"
+        Icon="avares://OpenCraftStudio/Assets/AppIcon.ico"
+        WindowDecorations="BorderOnly"
+        Width="1500" Height="920"
         MinWidth="1120" MinHeight="680"
         DragDrop.AllowDrop="True"
         WindowStartupLocation="CenterScreen">
 
-  <Grid RowDefinitions="Auto,*,26">
-    <!-- Top Studio Bar (Hidden while Welcome Hub owns the screen, clean CapCut style) -->
-    <Border Grid.Row="0" IsVisible="{Binding IsStudioHeaderVisible}" Height="46" Background="#13151B" BorderBrush="#23262F" BorderThickness="0,0,0,1" Padding="12,0">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Left: File Actions -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-          <Button Classes="tool" Command="{Binding OpenWelcomeHubCommand}" ToolTip.Tip="Retour à l'accueil">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <ctrl:LucideIcon Icon="home" Size="15" Brush="#00C6D7"/>
-              <TextBlock Text="Accueil" FontWeight="SemiBold"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="tool" Command="{Binding OpenNewProjectDialogCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <ctrl:LucideIcon Icon="folder-plus" Size="14" Brush="#00C6D7"/>
-              <TextBlock Text="Nouveau"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="tool" Click="OnOpenProjectClick">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <ctrl:LucideIcon Icon="folder" Size="14"/>
-              <TextBlock Text="Ouvrir"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="tool" Click="OnSaveProjectClick">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <ctrl:LucideIcon Icon="save" Size="14"/>
-              <TextBlock Text="Enregistrer"/>
-            </StackPanel>
-          </Button>
-          <Button Classes="tool" Click="OnImportMediaClick">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <ctrl:LucideIcon Icon="plus" Size="14" Brush="#00C6D7"/>
-              <TextBlock Text="Importer"/>
-            </StackPanel>
-          </Button>
-        </StackPanel>
+  <Grid>
+    <Grid RowDefinitions="Auto,*,26">
+      <!-- Slim Frameless Titlebar Strip when Welcome Hub is open -->
+      <Border Grid.Row="0" IsVisible="{Binding IsWelcomeHubOpen}" Height="36" Background="#0C0E14" BorderBrush="#1C202E" BorderThickness="0,0,0,1" Padding="14,0,6,0"
+              PointerPressed="OnTitleBarDragPressed">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Image Source="avares://OpenCraftStudio/Assets/AppIcon.png" Width="18" Height="18"/>
+            <TextBlock Text="OpenCraft Studio" FontSize="12" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+            <Border Background="#142934" BorderBrush="#1F4A5C" BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+              <TextBlock Text="v7 STUDIO" FontSize="9.5" FontWeight="Bold" Foreground="#00D1E0"/>
+            </Border>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+            <Button Classes="tool" Padding="9,4" Click="OnMinimizeWindowClick" ToolTip.Tip="Réduire">
+              <TextBlock Text="—" FontSize="11" Foreground="#94A3B8"/>
+            </Button>
+            <Button Classes="tool" Padding="9,4" Click="OnMaximizeRestoreWindowClick" ToolTip.Tip="Agrandir / Restaurer">
+              <TextBlock Text="□" FontSize="12" Foreground="#94A3B8"/>
+            </Button>
+            <Button Classes="tool" Padding="9,4" Click="OnCloseWindowClick" ToolTip.Tip="Fermer">
+              <TextBlock Text="✕" FontSize="11" Foreground="#CBD5E1"/>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Top Unified Dark Studio Bar (when inside editing workspace) -->
+      <Border Grid.Row="0" IsVisible="{Binding IsStudioHeaderVisible}" Height="46" Background="#0E1016" BorderBrush="#1E2332" BorderThickness="0,0,0,1" Padding="10,0,6,0"
+              PointerPressed="OnTitleBarDragPressed">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <!-- Left: Brand + File Actions -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button Classes="tool" Command="{Binding OpenWelcomeHubCommand}" ToolTip.Tip="Retour à l'accueil" Padding="6,4">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Image Source="avares://OpenCraftStudio/Assets/AppIcon.png" Width="20" Height="20"/>
+                <TextBlock Text="Accueil" FontWeight="SemiBold"/>
+              </StackPanel>
+            </Button>
+            <Border Width="1" Height="18" Background="#23283A" Margin="2,0"/>
+            <Button Classes="tool" Command="{Binding OpenNewProjectDialogCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LucideIcon Icon="folder-plus" Size="14" Brush="#00D1E0"/>
+                <TextBlock Text="Nouveau"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tool" Click="OnOpenProjectClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LucideIcon Icon="folder" Size="14"/>
+                <TextBlock Text="Ouvrir"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tool" Click="OnSaveProjectClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LucideIcon Icon="save" Size="14"/>
+                <TextBlock Text="Enregistrer"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tool" Click="OnImportMediaClick">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <ctrl:LucideIcon Icon="plus" Size="14" Brush="#00D1E0"/>
+                <TextBlock Text="Importer"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
 
         <!-- Center: Project Title + Active-Highlighted Workspace Tabs -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
@@ -107,6 +137,16 @@
               <ctrl:LucideIcon Icon="download" Size="14" Brush="#080A0D"/>
               <TextBlock Text="Exporter" FontWeight="Bold"/>
             </StackPanel>
+          </Button>
+          <Border Width="1" Height="18" Background="#23283A" Margin="4,0"/>
+          <Button Classes="tool" Padding="8,4" Click="OnMinimizeWindowClick" ToolTip.Tip="Réduire">
+            <TextBlock Text="—" FontSize="11" Foreground="#94A3B8"/>
+          </Button>
+          <Button Classes="tool" Padding="8,4" Click="OnMaximizeRestoreWindowClick" ToolTip.Tip="Agrandir / Restaurer">
+            <TextBlock Text="□" FontSize="12" Foreground="#94A3B8"/>
+          </Button>
+          <Button Classes="tool" Padding="8,4" Click="OnCloseWindowClick" ToolTip.Tip="Fermer">
+            <TextBlock Text="✕" FontSize="11" Foreground="#CBD5E1"/>
           </Button>
         </StackPanel>
       </Grid>
@@ -256,11 +296,11 @@
               </Button>
             </Grid>
             <TextBlock Text="Espace : Lecture / Pause • J / K / L : Navette" FontSize="12.5"/>
-            <TextBlock Text="Flèche Gauche / Droite : Image précédente / suivante • Origine : 00:00" FontSize="12.5"/>
-            <TextBlock Text="V : Sélection • B : Rasoir • Ctrl+B : Couper • Ctrl+D : Dupliquer • Suppr : Effacer" FontSize="12.5"/>
-            <TextBlock Text="Ctrl / Cmd + S : Sauvegarder • Ctrl+Z / Ctrl+Y : Annuler / Rétablir" FontSize="12.5"/>
-            <TextBlock Text="Ctrl / Cmd + K : Actions rapides / Automatisation" FontSize="12.5"/>
-            <TextBlock Text="Glisser-déposer : Fichiers/dossiers Windows, médias, transitions, titres, LUTs et effets directement sur la timeline ou le lecteur" FontSize="12" TextWrapping="Wrap" Foreground="#00C6D7"/>
+            <TextBlock Text="M : Poser marqueur • Shift+Haut/Bas : Marqueur préc./suiv." FontSize="12.5"/>
+            <TextBlock Text="V : Sélection • B : Rasoir • Ctrl+B : Couper • Ctrl+D : Dupliquer" FontSize="12.5"/>
+            <TextBlock Text="Suppr : Effacer • Shift+Suppr : Suppression propagée (Ripple)" FontSize="12.5"/>
+            <TextBlock Text="Ctrl+S : Sauvegarder • Ctrl+Z / Y : Annuler / Rétablir • Ctrl+K : Palette" FontSize="12.5"/>
+            <TextBlock Text="Glisser-déposer : Fichiers/dossiers Windows, médias, transitions, titres, LUTs et effets directement sur la timeline ou le lecteur" FontSize="12" TextWrapping="Wrap" Foreground="#00D1E0"/>
           </StackPanel>
         </Border>
       </Border>
@@ -329,19 +369,37 @@
     </Grid>
 
     <!-- Bottom Studio Status Bar -->
-    <Border Grid.Row="2" Background="#111318" BorderBrush="#23262F" BorderThickness="0,1,0,0" Padding="12,0">
+    <Border Grid.Row="2" Background="#0D0F15" BorderBrush="#1E2332" BorderThickness="0,1,0,0" Padding="12,0">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Border Width="7" Height="7" CornerRadius="4" Background="#00C6D7" VerticalAlignment="Center"/>
+          <Border Width="7" Height="7" CornerRadius="4" Background="#00D1E0" VerticalAlignment="Center"/>
           <TextBlock Text="{Binding StatusMessage}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <TextBlock Text="{Binding ProjectRatioTag}" FontSize="11" Foreground="#00C6D7" FontWeight="SemiBold"/>
-          <TextBlock Text="{Binding ProjectResolutionLabel}" FontSize="11" Foreground="#9CA3AF"/>
-          <TextBlock Text="{Binding ProjectFpsLabel}" FontSize="11" Foreground="#9CA3AF"/>
-          <TextBlock Text="{Binding FfmpegStatusText}" FontSize="11" Foreground="#6B7280"/>
+          <TextBlock Text="{Binding ProjectRatioTag}" FontSize="11" Foreground="#00D1E0" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding ProjectResolutionLabel}" FontFamily="{StaticResource StudioMonoFont}" FontSize="11" Foreground="#94A3B8"/>
+          <TextBlock Text="{Binding ProjectFpsLabel}" FontFamily="{StaticResource StudioMonoFont}" FontSize="11" Foreground="#94A3B8"/>
+          <TextBlock Text="{Binding FfmpegStatusText}" FontSize="11" Foreground="#64748B"/>
         </StackPanel>
       </Grid>
     </Border>
+    </Grid>
+
+    <!-- 60fps In-Window Floating Drag-Ghost Overlay (follows cursor across entire app) -->
+    <Canvas x:Name="DragGhostCanvas" IsHitTestVisible="False" ZIndex="75">
+      <Border x:Name="DragGhostCard" IsVisible="False"
+              Background="#E8111926" BorderBrush="#00E5F5" BorderThickness="1.5" CornerRadius="8" Padding="8,6"
+              BoxShadow="0 8 24 0 #99000000">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border x:Name="DragGhostImgHost" Width="48" Height="30" CornerRadius="4" ClipToBounds="True" Background="#0B0E14" IsVisible="False">
+            <Image x:Name="DragGhostImage" Stretch="UniformToFill"/>
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="1" MaxWidth="180">
+            <TextBlock x:Name="DragGhostBadge" FontSize="9" FontWeight="Bold" Foreground="#00E5F5" LetterSpacing="0.8"/>
+            <TextBlock x:Name="DragGhostLabel" FontSize="11.5" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Canvas>
   </Grid>
 </Window>

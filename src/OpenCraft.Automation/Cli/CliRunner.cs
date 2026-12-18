@@ -117,6 +117,12 @@ public static class CliRunner
                     : null;
 
                 var cfg = AppWorkspaceConfig.LoadOrDefault(configFile);
+                if (!string.IsNullOrWhiteSpace(configDir))
+                {
+                    cfg.CacheFolder = Path.Combine(configDir, "Cache");
+                    cfg.ProxiesFolder = Path.Combine(configDir, "Proxies");
+                    cfg.LogsFolder = Path.Combine(configDir, "Logs");
+                }
                 if (!string.IsNullOrWhiteSpace(draftsDir)) cfg.BaseDraftsFolder = draftsDir;
                 if (!string.IsNullOrWhiteSpace(presetsDir)) cfg.PresetsFolder = presetsDir;
                 cfg.WorkspaceConfigured = true;

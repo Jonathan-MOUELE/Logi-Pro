@@ -354,7 +354,15 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private float _clipRotation;
     [ObservableProperty] private float _clipOpacity = 1f;
     [ObservableProperty] private double _clipSpeed = 1.0;
+    [ObservableProperty] private bool _clipReversed;
+    [ObservableProperty] private SpeedRampPreset _clipSpeedRamp = SpeedRampPreset.Constant;
     [ObservableProperty] private float _clipVolume = 1f;
+    [ObservableProperty] private float _clipAudioPan;
+    [ObservableProperty] private float _masterAudioVolume = 1f;
+    [ObservableProperty] private float _audioMeterLeft;
+    [ObservableProperty] private float _audioMeterRight;
+    [ObservableProperty] private bool _hasCopiedColorGrade;
+    private ColorGradeSettings? _copiedColorGrade;
     [ObservableProperty] private double _clipAudioFadeIn;
     [ObservableProperty] private double _clipAudioFadeOut;
     [ObservableProperty] private bool _clipMuted;
@@ -464,6 +472,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public IReadOnlyList<TextAnimationKind> AllTextAnimations { get; } = Enum.GetValues<TextAnimationKind>();
     public IReadOnlyList<ExportFormat> AllExportFormats { get; } = Enum.GetValues<ExportFormat>();
     public IReadOnlyList<VideoScopeMode> AllScopeModes { get; } = Enum.GetValues<VideoScopeMode>();
+    public IReadOnlyList<SpeedRampPreset> AllSpeedRamps { get; } = Enum.GetValues<SpeedRampPreset>();
 
     public IReadOnlyList<string> TransitionCategories { get; } =
         ["Toutes", "Tendances", "Basique", "Caméra", "Lumière", "Flou", "Glitch", "Formes", "Distorsion"];
@@ -893,7 +902,11 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 ClipRotation = clip.Transform.RotationDeg;
                 ClipOpacity = clip.Transform.Opacity;
                 ClipSpeed = clip.Speed;
+                ClipReversed = clip.Reversed;
+                ClipSpeedRamp = clip.SpeedRamp;
                 ClipVolume = clip.Volume;
+                ClipAudioPan = clip.AudioPan;
+                MasterAudioVolume = p.Timeline.MasterVolume;
                 ClipAudioFadeIn = clip.AudioFadeInSec;
                 ClipAudioFadeOut = clip.AudioFadeOutSec;
                 ClipMuted = clip.Muted;
@@ -1170,10 +1183,61 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
         tl.PlayheadSeconds = next;
         TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(next, tl.Fps);
+        UpdateAudioMeters(next);
         TimelineUpdated?.Invoke(this, EventArgs.Empty);
         RenderCurrentFrame();
         if (_osc.IsRunning)
             _osc.SendFeedback("/opencraft/timecode", TimecodeDisplay);
+    }
+
+    private void UpdateAudioMeters(double timeSec)
+    {
+        var tl = Session.Project.Timeline;
+        if (!IsPlaying)
+        {
+            AudioMeterLeft = 0f;
+            AudioMeterRight = 0f;
+            return;
+        }
+
+        float sumL = 0f, sumR = 0f;
+        var mediaMap = Session.Project.MediaBin.ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
+        bool anySolo = tl.Tracks.Any(t => t.Solo);
+
+        foreach (var track in tl.Tracks)
+        {
+            if (track.Muted || (anySolo && !track.Solo)) continue;
+            foreach (var clip in track.Clips)
+            {
+                if (clip.Muted || timeSec < clip.StartSeconds || timeSec >= clip.EndSeconds) continue;
+                if (!mediaMap.TryGetValue(clip.AssetId, out var asset) || !asset.HasAudio) continue;
+
+                double local = timeSec - clip.StartSeconds;
+                float fade = 1f;
+                if (clip.AudioFadeInSec > 0.01 && local < clip.AudioFadeInSec) fade *= (float)(local / clip.AudioFadeInSec);
+                if (clip.AudioFadeOutSec > 0.01 && clip.DurationSeconds - local < clip.AudioFadeOutSec)
+                    fade *= (float)Math.Clamp((clip.DurationSeconds - local) / clip.AudioFadeOutSec, 0, 1);
+
+                float peak = 0.42f;
+                if (asset.AudioPeaks.Length > 0)
+                {
+                    int idx = Math.Clamp((int)((local / Math.Max(0.1, clip.DurationSeconds)) * asset.AudioPeaks.Length), 0, asset.AudioPeaks.Length - 1);
+                    peak = asset.AudioPeaks[idx];
+                }
+                else
+                {
+                    peak = 0.35f + 0.28f * MathF.Abs(MathF.Sin((float)timeSec * 6.5f));
+                }
+
+                float amp = peak * clip.Volume * track.Volume * tl.MasterVolume * fade;
+                float pan = Math.Clamp(clip.AudioPan + track.Pan, -1f, 1f);
+                sumL += amp * (pan <= 0 ? 1f : 1f - pan * 0.7f);
+                sumR += amp * (pan >= 0 ? 1f : 1f + pan * 0.7f);
+            }
+        }
+
+        AudioMeterLeft = Math.Clamp(sumL, 0f, 1f);
+        AudioMeterRight = Math.Clamp(sumR, 0f, 1f);
     }
 
     private void OnWebcamRawFrame(SKImage raw)
@@ -1291,7 +1355,11 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     partial void OnClipRotationChanged(float value) { if (!_suppressSync) Exec("timeline.set_clip_transform", new { rotationDeg = value }); }
     partial void OnClipOpacityChanged(float value) { if (!_suppressSync) Exec("timeline.set_clip_transform", new { opacity = value }); }
     partial void OnClipSpeedChanged(double value) { if (!_suppressSync) Exec("timeline.set_clip_transform", new { speed = value }); }
+    partial void OnClipSpeedRampChanged(SpeedRampPreset value) { if (!_suppressSync) Exec("timeline.set_speed_ramp", new { preset = value.ToString() }); }
+    partial void OnClipReversedChanged(bool value) { if (!_suppressSync) Exec("timeline.toggle_reverse", new { reversed = value }); }
     partial void OnClipVolumeChanged(float value) { if (!_suppressSync) Exec("timeline.set_audio_props", new { volume = value }); }
+    partial void OnClipAudioPanChanged(float value) { if (!_suppressSync) Exec("timeline.set_audio_props", new { pan = value }); }
+    partial void OnMasterAudioVolumeChanged(float value) { if (!_suppressSync) Exec("timeline.set_track_mixer", new { masterVolume = value }); }
     partial void OnClipAudioFadeInChanged(double value) { if (!_suppressSync) Exec("timeline.set_audio_props", new { fadeInSec = value }); }
     partial void OnClipAudioFadeOutChanged(double value) { if (!_suppressSync) Exec("timeline.set_audio_props", new { fadeOutSec = value }); }
     partial void OnClipMutedChanged(bool value) { if (!_suppressSync) Exec("timeline.set_audio_props", new { muted = value }); }
@@ -1613,7 +1681,12 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         IsPlaying = !IsPlaying;
         if (IsPlaying) _playbackTimer.Start();
-        else _playbackTimer.Stop();
+        else
+        {
+            _playbackTimer.Stop();
+            AudioMeterLeft = 0f;
+            AudioMeterRight = 0f;
+        }
     }
 
     [RelayCommand]
@@ -1673,6 +1746,161 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             Exec("timeline.duplicate_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
             ShowToast("Clip dupliqué");
         }
+    }
+
+    [RelayCommand]
+    private void RippleDeleteSelectedClip()
+    {
+        if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
+            Exec("timeline.ripple_delete_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
+            ShowToast("Suppression propagée (Ripple)");
+        }
+    }
+
+    [RelayCommand]
+    private void InsertFreezeFrame()
+    {
+        if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
+            Exec("timeline.freeze_frame", new { clipId = Session.Project.Timeline.SelectedClipId, freezeDurationSeconds = 2.0 });
+            ShowToast("Arrêt sur image (2,0 s) inséré");
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleReverseClip()
+    {
+        if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
+            Exec("timeline.toggle_reverse", new { clipId = Session.Project.Timeline.SelectedClipId });
+            ShowToast(ClipReversed ? "Lecture inversée activée" : "Lecture normale rétablie");
+        }
+    }
+
+    [RelayCommand]
+    private void AddTimelineMarker()
+    {
+        string[] palette = ["#00D1E0", "#F59E0B", "#F43F5E", "#10B981", "#8B5CF6"];
+        string color = palette[Session.Project.Timeline.Markers.Count % palette.Length];
+        Exec("timeline.add_marker", new { timeSeconds = Session.Project.Timeline.PlayheadSeconds, colorHex = color });
+        ShowToast($"Marqueur posé ({TimecodeDisplay})");
+    }
+
+    [RelayCommand]
+    private void JumpToNextMarker()
+    {
+        double cur = Session.Project.Timeline.PlayheadSeconds + 0.02;
+        var next = Session.Project.Timeline.Markers.FirstOrDefault(m => m.TimeSeconds > cur);
+        if (next != null) ScrubTimeline(next.TimeSeconds);
+    }
+
+    [RelayCommand]
+    private void JumpToPrevMarker()
+    {
+        double cur = Session.Project.Timeline.PlayheadSeconds - 0.02;
+        var prev = Session.Project.Timeline.Markers.LastOrDefault(m => m.TimeSeconds < cur);
+        if (prev != null) ScrubTimeline(prev.TimeSeconds);
+    }
+
+    [RelayCommand]
+    private void AddTransformKeyframe(string propertyName)
+    {
+        var clip = Session.Project.Timeline.FindClip(Session.Project.Timeline.SelectedClipId, out _);
+        if (clip == null) return;
+        double localT = Math.Max(0, Session.Project.Timeline.PlayheadSeconds - clip.StartSeconds);
+        float val = propertyName switch
+        {
+            "positionX" => ClipPosX,
+            "positionY" => ClipPosY,
+            "scaleX" => ClipScaleX,
+            "scaleY" => ClipScaleY,
+            "rotationDeg" => ClipRotation,
+            "opacity" => ClipOpacity,
+            _ => 1f
+        };
+        Exec("timeline.set_keyframe", new { clipId = clip.Id, property = propertyName, timeSeconds = localT, value = val, easing = "EaseInOut" });
+        ShowToast($"Image-clé « {propertyName} » posée ({localT:F2}s)");
+    }
+
+    [RelayCommand]
+    private void CopySelectedGrade()
+    {
+        _copiedColorGrade = GetTargetColorGrade().Clone();
+        HasCopiedColorGrade = true;
+        ShowToast("Étalonnage copié");
+    }
+
+    [RelayCommand]
+    private void PasteGradeToSelected()
+    {
+        if (_copiedColorGrade == null) return;
+        var g = _copiedColorGrade;
+        string target = GetTargetTypeString();
+        Exec("color.set_primary", new
+        {
+            target,
+            exposure = g.Exposure,
+            contrast = g.Contrast,
+            pivot = g.Pivot,
+            temperature = g.Temperature,
+            tint = g.Tint,
+            highlights = g.Highlights,
+            shadows = g.Shadows,
+            whites = g.Whites,
+            blacks = g.Blacks,
+            saturation = g.Saturation,
+            vibrance = g.Vibrance,
+            vignetteAmount = g.VignetteAmount,
+            filmGrainAmount = g.FilmGrainAmount,
+            halationAmount = g.HalationAmount
+        });
+        if (!string.IsNullOrWhiteSpace(g.LutId))
+            Exec("color.set_lut", new { target, lutId = g.LutId, intensity = g.LutIntensity });
+        ShowToast("Étalonnage collé sur la cible");
+    }
+
+    [RelayCommand]
+    private void AutoBalanceColor()
+    {
+        var frame = _latestFrame;
+        if (frame == null) { ShowToast("Aucune image active à analyser"); return; }
+        try
+        {
+            using var bmp = SKBitmap.FromImage(frame);
+            double sumR = 0, sumG = 0, sumB = 0;
+            int count = 0;
+            int stepX = Math.Max(1, bmp.Width / 48);
+            int stepY = Math.Max(1, bmp.Height / 48);
+            for (int y = 0; y < bmp.Height; y += stepY)
+                for (int x = 0; x < bmp.Width; x += stepX)
+                {
+                    var px = bmp.GetPixel(x, y);
+                    sumR += px.Red / 255.0;
+                    sumG += px.Green / 255.0;
+                    sumB += px.Blue / 255.0;
+                    count++;
+                }
+            if (count == 0) return;
+            double avgR = sumR / count, avgG = sumG / count, avgB = sumB / count;
+            double luma = 0.2126 * avgR + 0.7152 * avgG + 0.0722 * avgB;
+            float expDelta = Math.Clamp((float)((0.46 - luma) * 1.6), -1.2f, 1.2f);
+            float tempDelta = Math.Clamp((float)((avgB - avgR) * 65.0), -35f, 35f);
+            float tintDelta = Math.Clamp((float)((avgG - (avgR + avgB) * 0.5) * -55.0), -25f, 25f);
+            Exec("color.set_primary", new { target = GetTargetTypeString(), exposure = expDelta, contrast = 0.08f, temperature = tempDelta, tint = tintDelta, vibrance = 0.12f });
+            ShowToast("Balance Auto 1-Clic appliquée");
+        }
+        catch { }
+    }
+
+    public void ApplyCustomFfmpegPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+        FfmpegBridge.CustomFfmpegPath = path;
+        FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
+            ? "FFmpeg prêt (MP4/MOV/WebM)"
+            : "Export PNG/JPEG natif (FFmpeg absent)";
+        ShowToast("FFmpeg configuré — export MP4/MOV/WebM activé");
     }
 
     [RelayCommand]
@@ -1973,6 +2201,18 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 break;
             case "duplicate":
                 DuplicateSelectedClip();
+                break;
+            case "freeze":
+                InsertFreezeFrame();
+                break;
+            case "reverse":
+                ToggleReverseClip();
+                break;
+            case "marker":
+                AddTimelineMarker();
+                break;
+            case "ripple_delete":
+                RippleDeleteSelectedClip();
                 break;
             case "reset_transform":
                 ResetSelectedClipTransform();

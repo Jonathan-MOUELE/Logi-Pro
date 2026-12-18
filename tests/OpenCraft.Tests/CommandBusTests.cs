@@ -96,4 +96,40 @@ public class CommandBusTests
         Assert.True(res.Success, res.Message);
         Assert.Equal(topId, doc.Layers[0].Id);
     }
+
+    [Fact]
+    public void DavinciTimelineCommandsMarkersRippleFreezeReverseSpeedRampWork()
+    {
+        var session = new StudioSession(new RenderingExportService());
+
+        // Markers
+        Assert.True(session.ExecuteJson("timeline.add_marker", """{"timeSeconds":2.0,"label":"Intro","colorHex":"#00D1E0"}""").Success);
+        Assert.Single(session.Project.Timeline.Markers);
+        Assert.Equal(2.0, session.Project.Timeline.Markers[0].TimeSeconds, 3);
+
+        // Reverse + Speed Ramp
+        Assert.True(session.ExecuteJson("timeline.toggle_reverse", """{"clipId":"clip_01","reversed":true}""").Success);
+        Assert.True(session.ExecuteJson("timeline.set_speed_ramp", """{"clipId":"clip_01","preset":"HeroMoment"}""").Success);
+        var c1 = session.Project.Timeline.FindClip("clip_01", out _)!;
+        Assert.True(c1.Reversed);
+        Assert.Equal(OpenCraft.Core.Timeline.SpeedRampPreset.HeroMoment, c1.SpeedRamp);
+        Assert.True(c1.EvaluateSourceTime(0.0, 5.0) > c1.EvaluateSourceTime(4.9, 5.0));
+
+        // Freeze Frame
+        session.Project.Timeline.PlayheadSeconds = 1.5;
+        Assert.True(session.ExecuteJson("timeline.freeze_frame", """{"clipId":"clip_01","freezeDurationSeconds":2.0}""").Success);
+        var frozen = session.Project.Timeline.FindClip(session.Project.Timeline.SelectedClipId, out _)!;
+        Assert.True(frozen.IsFrozen);
+        Assert.Equal(frozen.EvaluateSourceTime(0.0, 5.0), frozen.EvaluateSourceTime(1.8, 5.0), 3);
+
+        // Ripple Delete shifts downstream clips left
+        double clip2StartBefore = session.Project.Timeline.FindClip("clip_02", out _)!.StartSeconds;
+        Assert.True(session.ExecuteJson("timeline.ripple_delete_clip", $$"""{"clipId":"{{frozen.Id}}"}""").Success);
+        double clip2StartAfter = session.Project.Timeline.FindClip("clip_02", out _)!.StartSeconds;
+        Assert.True(clip2StartAfter < clip2StartBefore);
+
+        // Mixer master volume
+        Assert.True(session.ExecuteJson("timeline.set_track_mixer", """{"masterVolume":1.35}""").Success);
+        Assert.Equal(1.35f, session.Project.Timeline.MasterVolume, 2);
+    }
 }

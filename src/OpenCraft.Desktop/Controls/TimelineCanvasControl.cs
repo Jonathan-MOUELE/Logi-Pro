@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -5,10 +6,12 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Avalonia.Threading;
 using OpenCraft.Core.Effects;
 using OpenCraft.Core.Time;
 using OpenCraft.Core.Timeline;
 using OpenCraft.Desktop.Services;
+using OpenCraft.Rendering.Media;
 using SkiaSharp;
 
 namespace OpenCraft.Desktop.Controls;
@@ -32,15 +35,16 @@ public sealed record TimelineExternalDropEventArgs(
     double DropSeconds);
 
 /// <summary>
-/// Interactive CapCut/DaVinci multi-track NLE timeline canvas rendered with SkiaSharp 3.
-/// Supports full OS + in-app Drag & Drop with live ghost previews, cross-track clip dragging,
-/// magnetic snap guide lines, edge trim handles, razor preview line, and clip context menu.
+/// Interactive DaVinci Resolve × CapCut multi-track NLE timeline canvas rendered with SkiaSharp 3.
+/// Features: 60fps in-app & OS Drag & Drop with live ghost previews, video clip filmstrip thumbnails,
+/// DaVinci colored markers, keyframe diamonds, cross-track clip drag, magnetic snap guide lines,
+/// razor preview line, trim handles, and full right-click context menu.
 /// </summary>
 public sealed class TimelineCanvasControl : Control
 {
-    private const float HeaderWidth = 182f;
+    private const float HeaderWidth = 186f;
     private const float RulerHeight = 26f;
-    private const float TrackHeight = 38f;
+    private const float TrackHeight = 36f;
     private const float TrackGap = 3f;
 
     private TimelineModel? _timeline;
@@ -48,22 +52,22 @@ public sealed class TimelineCanvasControl : Control
     private double _scrollOffsetSeconds;
     private float _verticalScrollPx;
 
+    private readonly ConcurrentDictionary<string, SKImage?> _filmstripCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _filmstripPending = new(StringComparer.OrdinalIgnoreCase);
+
     private enum DragKind { None, Scrub, MoveClip, TrimLeft, TrimRight }
     private DragKind _dragKind = DragKind.None;
     private string? _dragClipId;
-    private string? _origTrackId;
     private string? _previewTargetTrackId;
     private double _dragStartX;
     private double _origStartSec;
     private double _origDurSec;
     private double? _activeSnapSec;
 
-    // Hover & Razor state
     private string? _hoveredClipId;
     private Point _lastHoverPos;
     private bool _pointerInside;
 
-    // Live Drag & Drop preview state (OS files or in-app assets)
     private sealed record DropPreviewState(
         string Label,
         StudioDragKind Kind,
@@ -121,16 +125,45 @@ public sealed class TimelineCanvasControl : Control
     {
         ClipToBounds = true;
         DragDrop.SetAllowDrop(this, true);
-        AddHandler(DragDrop.DragOverEvent, OnTimelineDragOver);
-        AddHandler(DragDrop.DragLeaveEvent, OnTimelineDragLeave);
-        AddHandler(DragDrop.DropEvent, OnTimelineDrop);
+        AddHandler(DragDrop.DragOverEvent, OnNativeDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnNativeDragLeave);
+        AddHandler(DragDrop.DropEvent, OnNativeDrop);
     }
 
     public void UpdateTimeline(TimelineModel timeline, IReadOnlyList<MediaAsset> mediaBin)
     {
         _timeline = timeline;
         _mediaBin = [.. mediaBin];
+        EnsureFilmstripThumbnails();
         InvalidateVisual();
+    }
+
+    private void EnsureFilmstripThumbnails()
+    {
+        foreach (var asset in _mediaBin)
+        {
+            if (asset.Kind == MediaKind.Audio) continue;
+            if (_filmstripCache.ContainsKey(asset.Id) || !_filmstripPending.TryAdd(asset.Id, 1)) continue;
+            var copy = asset;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    byte[] png = ThumbnailPreviewGenerator.RenderMediaThumbnailPng(copy);
+                    var img = SKImage.FromEncodedData(png);
+                    _filmstripCache[copy.Id] = img;
+                    Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Background);
+                }
+                catch
+                {
+                    _filmstripCache[copy.Id] = null;
+                }
+                finally
+                {
+                    _filmstripPending.TryRemove(copy.Id, out _);
+                }
+            });
+        }
     }
 
     private double XToSeconds(double x) => Math.Max(0, _scrollOffsetSeconds + (x - HeaderWidth) / ZoomLevel);
@@ -187,24 +220,22 @@ public sealed class TimelineCanvasControl : Control
             best = 0;
             snapped = true;
         }
-
+        foreach (var m in _timeline.Markers)
+        {
+            if (Math.Abs(candidateSec - m.TimeSeconds) < minDelta)
+            {
+                minDelta = Math.Abs(candidateSec - m.TimeSeconds);
+                best = m.TimeSeconds;
+                snapped = true;
+            }
+        }
         foreach (var t in _timeline.Tracks)
         {
             foreach (var c in t.Clips)
             {
                 if (c.Id == ignoreClipId) continue;
-                if (Math.Abs(candidateSec - c.StartSeconds) < minDelta)
-                {
-                    minDelta = Math.Abs(candidateSec - c.StartSeconds);
-                    best = c.StartSeconds;
-                    snapped = true;
-                }
-                if (Math.Abs(candidateSec - c.EndSeconds) < minDelta)
-                {
-                    minDelta = Math.Abs(candidateSec - c.EndSeconds);
-                    best = c.EndSeconds;
-                    snapped = true;
-                }
+                if (Math.Abs(candidateSec - c.StartSeconds) < minDelta) { minDelta = Math.Abs(candidateSec - c.StartSeconds); best = c.StartSeconds; snapped = true; }
+                if (Math.Abs(candidateSec - c.EndSeconds) < minDelta) { minDelta = Math.Abs(candidateSec - c.EndSeconds); best = c.EndSeconds; snapped = true; }
             }
         }
 
@@ -212,102 +243,107 @@ public sealed class TimelineCanvasControl : Control
         return Math.Max(0, best);
     }
 
-    private void OnTimelineDragOver(object? sender, DragEventArgs e)
+    // --- 60fps In-App Drag Target API (called directly by MainWindow) ---
+    public void UpdateInAppDrag(Point localPos, StudioDragPayload payload)
     {
         if (_timeline == null) return;
-        var pos = e.GetPosition(this);
-        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
-        bool hasFiles = StudioDragDrop.HasExternalFiles(e.DataTransfer);
+        double rawSec = localPos.X > HeaderWidth ? XToSeconds(localPos.X) : _timeline.PlayheadSeconds;
+        double snappedSec = ApplySnap(rawSec, null, out _activeSnapSec);
+        int trackIdx = localPos.Y > RulerHeight ? YToTrackIndex(localPos.Y) : FindDefaultTrackIndex(payload.Kind);
+        var (_, hitClip, edge) = HitTestClip(localPos);
 
-        if (payload == null && !hasFiles)
+        bool targetsClip = payload.Kind is StudioDragKind.Transition or StudioDragKind.Lut or StudioDragKind.Effect or StudioDragKind.Motion;
+        if (payload.Kind == StudioDragKind.TextPreset)
+            trackIdx = FindTrackIndexByKind(TrackKind.Text, trackIdx);
+        else if (payload.Kind == StudioDragKind.Media)
         {
-            e.DragEffects = DragDropEffects.None;
-            _dropPreview = null;
-            InvalidateVisual();
-            return;
+            var asset = _mediaBin.FirstOrDefault(m => m.Id == payload.Id);
+            if (asset?.Kind == MediaKind.Audio)
+                trackIdx = FindTrackIndexByKind(TrackKind.Audio, trackIdx);
+            else if (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count && _timeline.Tracks[trackIdx].Kind != TrackKind.Video)
+                trackIdx = FindTrackIndexByKind(TrackKind.Video, trackIdx);
         }
 
+        double dur = payload.DefaultDurationSeconds;
+        if (payload.Kind == StudioDragKind.Media)
+        {
+            var asset = _mediaBin.FirstOrDefault(m => m.Id == payload.Id);
+            if (asset != null) dur = Math.Max(0.5, asset.DurationSeconds);
+        }
+
+        string? targetClipId = targetsClip ? (hitClip?.Id ?? _timeline.SelectedClipId) : null;
+        _dropPreview = new DropPreviewState(payload.Label, payload.Kind, trackIdx, snappedSec, dur, targetClipId, edge);
+        InvalidateVisual();
+    }
+
+    public void CommitInAppDrag(Point localPos, StudioDragPayload payload)
+    {
+        if (_timeline == null) { ClearDragPreview(); return; }
+        UpdateInAppDrag(localPos, payload);
+        var preview = _dropPreview;
+        ClearDragPreview();
+
+        double dropSec = preview?.StartSec ?? _timeline.PlayheadSeconds;
+        int trackIdx = preview?.TrackIndex ?? FindDefaultTrackIndex(payload.Kind);
+        string? trackId = trackIdx >= 0 && trackIdx < _timeline.Tracks.Count ? _timeline.Tracks[trackIdx].Id : null;
+        var (_, hitClip, edge) = HitTestClip(localPos);
+        string? clipId = preview?.HighlightClipId ?? hitClip?.Id ?? _timeline.SelectedClipId;
+
+        AssetDropped?.Invoke(this, new TimelineAssetDropEventArgs(payload, trackId, clipId, dropSec, preview?.TransitionEdge ?? edge));
+    }
+
+    // --- Bulletproof External OS Explorer File Drop API ---
+    public void HandleExternalDragOver(Point localPos, IReadOnlyList<string> paths)
+    {
+        if (_timeline == null || paths.Count == 0) return;
+        double rawSec = localPos.X > HeaderWidth ? XToSeconds(localPos.X) : _timeline.PlayheadSeconds;
+        double snappedSec = ApplySnap(rawSec, null, out _activeSnapSec);
+        int trackIdx = localPos.Y > RulerHeight ? YToTrackIndex(localPos.Y) : FindTrackIndexByKind(TrackKind.Video, 0);
+        if (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count && _timeline.Tracks[trackIdx].Kind == TrackKind.Text)
+            trackIdx = FindTrackIndexByKind(TrackKind.Video, trackIdx);
+
+        string label = paths.Count == 1 ? Path.GetFileName(paths[0]) : $"{paths.Count} fichiers";
+        _dropPreview = new DropPreviewState(label, StudioDragKind.Media, trackIdx, snappedSec, 5.0, null, "in");
+        InvalidateVisual();
+    }
+
+    public void HandleExternalDrop(Point localPos, IReadOnlyList<string> paths)
+    {
+        HandleExternalDragOver(localPos, paths);
+        var preview = _dropPreview;
+        ClearDragPreview();
+
+        if (_timeline == null || paths.Count == 0) return;
+        double dropSec = preview?.StartSec ?? _timeline.PlayheadSeconds;
+        int trackIdx = preview?.TrackIndex ?? FindTrackIndexByKind(TrackKind.Video, 0);
+        string? trackId = trackIdx >= 0 && trackIdx < _timeline.Tracks.Count ? _timeline.Tracks[trackIdx].Id : null;
+        ExternalFilesDropped?.Invoke(this, new TimelineExternalDropEventArgs(paths, trackId, dropSec));
+    }
+
+    public void ClearDragPreview()
+    {
+        if (_dropPreview == null && _activeSnapSec == null) return;
+        _dropPreview = null;
+        _activeSnapSec = null;
+        InvalidateVisual();
+    }
+
+    private void OnNativeDragOver(object? sender, DragEventArgs e)
+    {
+        if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
         e.DragEffects = DragDropEffects.Copy;
         e.Handled = true;
-
-        double rawSec = pos.X > HeaderWidth ? XToSeconds(pos.X) : _timeline.PlayheadSeconds;
-        double snappedSec = ApplySnap(rawSec, null, out _activeSnapSec);
-        int trackIdx = pos.Y > RulerHeight ? YToTrackIndex(pos.Y) : FindDefaultTrackIndex(payload?.Kind ?? StudioDragKind.Media);
-        var (_, hitClip, edge) = HitTestClip(pos);
-
-        if (payload != null)
-        {
-            bool targetsClip = payload.Kind is StudioDragKind.Transition or StudioDragKind.Lut or StudioDragKind.Effect or StudioDragKind.Motion;
-            if (payload.Kind == StudioDragKind.TextPreset)
-                trackIdx = FindTrackIndexByKind(TrackKind.Text, trackIdx);
-            else if (payload.Kind == StudioDragKind.Media)
-            {
-                var asset = _mediaBin.FirstOrDefault(m => m.Id == payload.Id);
-                if (asset?.Kind == MediaKind.Audio)
-                    trackIdx = FindTrackIndexByKind(TrackKind.Audio, trackIdx);
-                else if (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count && _timeline.Tracks[trackIdx].Kind != TrackKind.Video)
-                    trackIdx = FindTrackIndexByKind(TrackKind.Video, trackIdx);
-            }
-
-            double dur = payload.DefaultDurationSeconds;
-            if (payload.Kind == StudioDragKind.Media)
-            {
-                var asset = _mediaBin.FirstOrDefault(m => m.Id == payload.Id);
-                if (asset != null) dur = Math.Max(0.5, asset.DurationSeconds);
-            }
-
-            string? targetClipId = targetsClip ? (hitClip?.Id ?? _timeline.SelectedClipId) : null;
-            _dropPreview = new DropPreviewState(payload.Label, payload.Kind, trackIdx, snappedSec, dur, targetClipId, edge);
-        }
-        else
-        {
-            var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
-            string label = paths.Count == 1 ? Path.GetFileName(paths[0]) : $"{paths.Count} fichiers";
-            if (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count && _timeline.Tracks[trackIdx].Kind == TrackKind.Text)
-                trackIdx = FindTrackIndexByKind(TrackKind.Video, trackIdx);
-            _dropPreview = new DropPreviewState(label, StudioDragKind.Media, trackIdx, snappedSec, 5.0, null, "in");
-        }
-
-        InvalidateVisual();
+        HandleExternalDragOver(e.GetPosition(this), StudioDragDrop.ExtractLocalPaths(e.DataTransfer));
     }
 
-    private void OnTimelineDragLeave(object? sender, DragEventArgs e)
+    private void OnNativeDragLeave(object? sender, DragEventArgs e) => ClearDragPreview();
+
+    private void OnNativeDrop(object? sender, DragEventArgs e)
     {
-        _dropPreview = null;
-        _activeSnapSec = null;
-        InvalidateVisual();
-    }
-
-    private void OnTimelineDrop(object? sender, DragEventArgs e)
-    {
-        var preview = _dropPreview;
-        _dropPreview = null;
-        _activeSnapSec = null;
-        InvalidateVisual();
-
-        if (_timeline == null) return;
-
-        var pos = e.GetPosition(this);
-        double dropSec = preview?.StartSec ?? ApplySnap(pos.X > HeaderWidth ? XToSeconds(pos.X) : _timeline.PlayheadSeconds, null, out _);
-        int trackIdx = preview?.TrackIndex ?? YToTrackIndex(pos.Y);
-        string? trackId = trackIdx >= 0 && trackIdx < _timeline.Tracks.Count ? _timeline.Tracks[trackIdx].Id : null;
-
-        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
-        if (payload != null)
-        {
-            var (_, hitClip, edge) = HitTestClip(pos);
-            string? clipId = preview?.HighlightClipId ?? hitClip?.Id ?? _timeline.SelectedClipId;
-            e.Handled = true;
-            AssetDropped?.Invoke(this, new TimelineAssetDropEventArgs(payload, trackId, clipId, dropSec, preview?.TransitionEdge ?? edge));
-            return;
-        }
-
         var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
-        if (paths.Count > 0)
-        {
-            e.Handled = true;
-            ExternalFilesDropped?.Invoke(this, new TimelineExternalDropEventArgs(paths, trackId, dropSec));
-        }
+        if (paths.Count == 0) { ClearDragPreview(); return; }
+        e.Handled = true;
+        HandleExternalDrop(e.GetPosition(this), paths);
     }
 
     private int FindDefaultTrackIndex(StudioDragKind kind)
@@ -368,12 +404,11 @@ public sealed class TimelineCanvasControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (_timeline == null) return;
+        if (_timeline == null || StudioDragDrop.IsInAppDragging) return;
 
         var pos = e.GetPosition(this);
         var props = e.GetCurrentPoint(this).Properties;
 
-        // Right-click context menu on clips
         if (props.IsRightButtonPressed)
         {
             var (_, hitClip, _) = HitTestClip(pos);
@@ -393,9 +428,9 @@ public sealed class TimelineCanvasControl : Control
             if (ti >= 0 && ti < _timeline.Tracks.Count)
             {
                 var tr = _timeline.Tracks[ti];
-                if (pos.X >= 114 && pos.X < 134) tr.Locked = !tr.Locked;
-                else if (pos.X >= 134 && pos.X < 154) tr.Visible = !tr.Visible;
-                else if (pos.X >= 154 && pos.X < 176) tr.Muted = !tr.Muted;
+                if (pos.X >= 118 && pos.X < 138) tr.Locked = !tr.Locked;
+                else if (pos.X >= 138 && pos.X < 158) tr.Visible = !tr.Visible;
+                else if (pos.X >= 158 && pos.X < 180) tr.Muted = !tr.Muted;
                 TrackStateToggled?.Invoke(this, EventArgs.Empty);
                 InvalidateVisual();
             }
@@ -405,8 +440,19 @@ public sealed class TimelineCanvasControl : Control
         if (pos.X < HeaderWidth) return;
 
         double clickSec = XToSeconds(pos.X);
+
+        // Ruler click: jump to clicked marker or scrub playhead
         if (pos.Y <= RulerHeight)
         {
+            foreach (var marker in _timeline.Markers)
+            {
+                double mx = SecondsToX(marker.TimeSeconds);
+                if (Math.Abs(pos.X - mx) <= 8)
+                {
+                    PlayheadScrubbed?.Invoke(this, marker.TimeSeconds);
+                    return;
+                }
+            }
             _dragKind = DragKind.Scrub;
             e.Pointer.Capture(this);
             PlayheadScrubbed?.Invoke(this, clickSec);
@@ -427,7 +473,6 @@ public sealed class TimelineCanvasControl : Control
             double x0 = SecondsToX(clip.StartSeconds);
             double x1 = SecondsToX(clip.EndSeconds);
             _dragClipId = clip.Id;
-            _origTrackId = hitTrack.Id;
             _previewTargetTrackId = hitTrack.Id;
             _dragStartX = pos.X;
             _origStartSec = clip.StartSeconds;
@@ -457,10 +502,14 @@ public sealed class TimelineCanvasControl : Control
         }
         menu.Items.Add(MakeItem("Couper à la tête de lecture (Ctrl+B)", "split"));
         menu.Items.Add(MakeItem("Dupliquer le clip (Ctrl+D)", "duplicate"));
+        menu.Items.Add(MakeItem("Insérer un arrêt sur image (Freeze)", "freeze"));
+        menu.Items.Add(MakeItem(clip.Reversed ? "Rétablir lecture normale" : "Inverser la lecture (Reverse)", "reverse"));
         menu.Items.Add(new Separator());
+        menu.Items.Add(MakeItem("Poser un marqueur ici (M)", "marker"));
         menu.Items.Add(MakeItem("Réinitialiser position & échelle", "reset_transform"));
-        menu.Items.Add(MakeItem("Supprimer les transitions", "clear_transitions"));
+        menu.Items.Add(MakeItem("Effacer les transitions", "clear_transitions"));
         menu.Items.Add(new Separator());
+        menu.Items.Add(MakeItem("Suppression propagée — Ripple (Shift+Suppr)", "ripple_delete"));
         menu.Items.Add(MakeItem("Supprimer le clip (Suppr)", "delete"));
         menu.Open(this);
     }
@@ -602,6 +651,7 @@ public sealed class TimelineCanvasControl : Control
     public override void Render(DrawingContext context)
     {
         context.Custom(new TimelineDrawOp(
+            this,
             new Rect(0, 0, Bounds.Width, Bounds.Height),
             _timeline,
             _mediaBin,
@@ -617,6 +667,7 @@ public sealed class TimelineCanvasControl : Control
     }
 
     private sealed class TimelineDrawOp(
+        TimelineCanvasControl owner,
         Rect bounds,
         TimelineModel? timeline,
         List<MediaAsset> mediaBin,
@@ -647,16 +698,16 @@ public sealed class TimelineCanvasControl : Control
             float h = (float)bounds.Height;
             canvas.Save();
 
-            using var bgPaint = new SKPaint { Color = new SKColor(18, 19, 24) };
+            using var bgPaint = new SKPaint { Color = new SKColor(13, 15, 20) };
             canvas.DrawRect(0, 0, w, h, bgPaint);
 
-            using var rulerBg = new SKPaint { Color = new SKColor(22, 24, 30) };
+            using var rulerBg = new SKPaint { Color = new SKColor(18, 20, 27) };
             canvas.DrawRect(0, 0, w, RulerHeight, rulerBg);
 
-            using var tickPaint = new SKPaint { Color = new SKColor(68, 74, 88), StrokeWidth = 1f };
-            using var minorTick = new SKPaint { Color = new SKColor(40, 44, 54), StrokeWidth = 1f };
+            using var tickPaint = new SKPaint { Color = new SKColor(62, 68, 84), StrokeWidth = 1f };
+            using var minorTick = new SKPaint { Color = new SKColor(34, 38, 49), StrokeWidth = 1f };
             using var rulerFont = new SKFont(SKTypeface.Default, 10f);
-            using var rulerTxt = new SKPaint { Color = new SKColor(145, 152, 168), IsAntialias = true };
+            using var rulerTxt = new SKPaint { Color = new SKColor(136, 146, 166), IsAntialias = true };
 
             double fps = timeline?.Fps ?? 30.0;
             double visibleSec = (w - HeaderWidth) / pixelsPerSecond;
@@ -673,12 +724,37 @@ public sealed class TimelineCanvasControl : Control
                     if (mx < w) canvas.DrawLine(mx, RulerHeight - 5, mx, RulerHeight, minorTick);
                 }
                 string tc = RationalTime.FormatSecondsAsTimecode(s, fps)[3..];
-                canvas.DrawText(tc, x + 4, 15, rulerFont, rulerTxt);
+                canvas.DrawText(tc, x + 4, 16, rulerFont, rulerTxt);
             }
 
-            using var headerBg = new SKPaint { Color = new SKColor(23, 25, 31) };
+            // DaVinci Colored Timeline Markers on Ruler
+            if (timeline != null && timeline.Markers.Count > 0)
+            {
+                using var mFont = new SKFont(SKTypeface.Default, 9f);
+                foreach (var marker in timeline.Markers)
+                {
+                    float mx = HeaderWidth + (float)((marker.TimeSeconds - scrollOffsetSec) * pixelsPerSecond);
+                    if (mx < HeaderWidth || mx > w) continue;
+                    var mc = SKColor.TryParse(marker.ColorHex, out var parsedM) ? parsedM : new SKColor(0, 209, 224);
+                    using var mFill = new SKPaint { Color = mc, IsAntialias = true };
+                    using var mPath = new SKPath();
+                    mPath.MoveTo(mx - 5, 2);
+                    mPath.LineTo(mx + 5, 2);
+                    mPath.LineTo(mx + 5, 11);
+                    mPath.LineTo(mx, 16);
+                    mPath.LineTo(mx - 5, 11);
+                    mPath.Close();
+                    canvas.DrawPath(mPath, mFill);
+
+                    using var mLine = new SKPaint { Color = mc.WithAlpha(65), StrokeWidth = 1f };
+                    canvas.DrawLine(mx, RulerHeight, mx, h, mLine);
+                    canvas.DrawText(marker.Label, mx + 7, 11, mFont, mFill);
+                }
+            }
+
+            using var headerBg = new SKPaint { Color = new SKColor(17, 19, 26) };
             canvas.DrawRect(0, RulerHeight, HeaderWidth, h - RulerHeight, headerBg);
-            using var divPaint = new SKPaint { Color = new SKColor(38, 42, 52), StrokeWidth = 1f };
+            using var divPaint = new SKPaint { Color = new SKColor(32, 36, 48), StrokeWidth = 1f };
             canvas.DrawLine(HeaderWidth, 0, HeaderWidth, h, divPaint);
             canvas.DrawLine(0, RulerHeight, w, RulerHeight, divPaint);
 
@@ -686,9 +762,9 @@ public sealed class TimelineCanvasControl : Control
             {
                 var mediaMap = mediaBin.ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
                 using var trackFont = new SKFont(SKTypeface.Default, 11.5f);
-                using var clipFont = new SKFont(SKTypeface.Default, 11f);
-                using var smallFont = new SKFont(SKTypeface.Default, 9.5f);
-                using var whiteTxt = new SKPaint { Color = new SKColor(236, 240, 246), IsAntialias = true };
+                using var clipFont = new SKFont(SKTypeface.Default, 10.8f);
+                using var smallFont = new SKFont(SKTypeface.Default, 9.2f);
+                using var whiteTxt = new SKPaint { Color = new SKColor(238, 242, 248), IsAntialias = true };
 
                 canvas.Save();
                 canvas.ClipRect(SKRect.Create(0, RulerHeight, w, Math.Max(1f, h - RulerHeight)));
@@ -708,28 +784,36 @@ public sealed class TimelineCanvasControl : Control
                     using var lanePaint = new SKPaint
                     {
                         Color = isDropLane
-                            ? new SKColor(14, 44, 54)
-                            : (ti % 2 == 0 ? new SKColor(20, 21, 26) : new SKColor(23, 25, 31))
+                            ? new SKColor(12, 46, 58)
+                            : (ti % 2 == 0 ? new SKColor(15, 17, 23) : new SKColor(18, 20, 27))
                     };
                     canvas.DrawRect(HeaderWidth, ty, w - HeaderWidth, TrackHeight, lanePaint);
+
+                    // Subtle lane hairline separator
+                    using var laneSep = new SKPaint { Color = new SKColor(25, 29, 39), StrokeWidth = 1f };
+                    canvas.DrawLine(0, ty + TrackHeight, w, ty + TrackHeight, laneSep);
 
                     SKColor kindColor = track.Kind switch
                     {
                         TrackKind.Audio => new SKColor(16, 185, 129),
                         TrackKind.Text => new SKColor(244, 114, 182),
                         TrackKind.Adjustment => new SKColor(245, 158, 11),
-                        _ => new SKColor(0, 198, 215)
+                        _ => new SKColor(0, 209, 224)
                     };
-                    DrawTrackGlyph(canvas, track.Kind, 12, ty + 13, kindColor);
+                    // Left colored accent stripe per track type (DaVinci style)
+                    using var accentBar = new SKPaint { Color = kindColor };
+                    canvas.DrawRect(0, ty + 2, 3, TrackHeight - 4, accentBar);
+
+                    DrawTrackGlyph(canvas, track.Kind, 12, ty + 15, kindColor);
 
                     canvas.Save();
-                    canvas.ClipRect(SKRect.Create(28, ty, 82, TrackHeight));
-                    canvas.DrawText(track.Name, 30, ty + 23, trackFont, whiteTxt);
+                    canvas.ClipRect(SKRect.Create(28, ty, 84, TrackHeight));
+                    canvas.DrawText(track.Name, 30, ty + 25, trackFont, whiteTxt);
                     canvas.Restore();
 
-                    DrawHeaderToggleGlyph(canvas, "lock", 118, ty + 14, track.Locked ? new SKColor(0, 198, 215) : new SKColor(110, 116, 130));
-                    DrawHeaderToggleGlyph(canvas, "eye", 138, ty + 14, track.Visible ? new SKColor(180, 186, 200) : new SKColor(75, 80, 92));
-                    DrawHeaderToggleGlyph(canvas, "mute", 158, ty + 14, track.Muted ? new SKColor(239, 68, 68) : new SKColor(150, 156, 170));
+                    DrawHeaderToggleGlyph(canvas, "lock", 120, ty + 16, track.Locked ? new SKColor(0, 209, 224) : new SKColor(102, 110, 128));
+                    DrawHeaderToggleGlyph(canvas, "eye", 140, ty + 16, track.Visible ? new SKColor(184, 192, 208) : new SKColor(70, 76, 90));
+                    DrawHeaderToggleGlyph(canvas, "mute", 160, ty + 16, track.Muted ? new SKColor(244, 63, 94) : new SKColor(145, 154, 170));
 
                     foreach (var clip in track.Clips)
                     {
@@ -743,7 +827,6 @@ public sealed class TimelineCanvasControl : Control
                     }
                 }
 
-                // Draw cross-track dragged clip on its new target track
                 if (crossTrackGhostClip != null && dragTargetTrackId != null)
                 {
                     int targetIdx = timeline.Tracks.FindIndex(t => t.Id == dragTargetTrackId);
@@ -754,44 +837,42 @@ public sealed class TimelineCanvasControl : Control
                     }
                 }
 
-                // Draw live in-app / OS drag-and-drop ghost clip rectangle
+                // Live drag-and-drop ghost clip rectangle
                 if (dropPreview != null && dropPreview.HighlightClipId == null && dropPreview.TrackIndex >= 0 && dropPreview.TrackIndex < timeline.Tracks.Count)
                 {
                     float ty = RulerHeight + dropPreview.TrackIndex * (TrackHeight + TrackGap) - verticalScrollPx;
                     float gx0 = Math.Max(HeaderWidth, HeaderWidth + (float)((dropPreview.StartSec - scrollOffsetSec) * pixelsPerSecond));
-                    float gw = Math.Max(46f, (float)(dropPreview.DurationSec * pixelsPerSecond));
+                    float gw = Math.Max(56f, (float)(dropPreview.DurationSec * pixelsPerSecond));
                     var ghostRect = SKRect.Create(gx0, ty + 3, Math.Min(gw, w - gx0 - 4), TrackHeight - 6);
 
                     SKColor ghostFill = dropPreview.Kind == StudioDragKind.TextPreset
-                        ? new SKColor(236, 72, 153, 120)
-                        : new SKColor(0, 198, 215, 110);
+                        ? new SKColor(236, 72, 153, 130)
+                        : new SKColor(0, 209, 224, 120);
                     SKColor ghostStroke = dropPreview.Kind == StudioDragKind.TextPreset
                         ? new SKColor(244, 114, 182)
-                        : new SKColor(0, 232, 248);
+                        : new SKColor(0, 238, 255);
 
                     using var gf = new SKPaint { Color = ghostFill, IsAntialias = true };
-                    using var gs = new SKPaint { Color = ghostStroke, Style = SKPaintStyle.Stroke, StrokeWidth = 2f, IsAntialias = true, PathEffect = SKPathEffect.CreateDash([6f, 4f], 0) };
+                    using var gs = new SKPaint { Color = ghostStroke, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f, IsAntialias = true, PathEffect = SKPathEffect.CreateDash([6f, 4f], 0) };
                     canvas.DrawRoundRect(ghostRect, 6, 6, gf);
                     canvas.DrawRoundRect(ghostRect, 6, 6, gs);
 
                     string dropTc = RationalTime.FormatSecondsAsTimecode(dropPreview.StartSec, fps)[3..];
                     canvas.Save();
                     canvas.ClipRect(ghostRect);
-                    canvas.DrawText($"+ {dropPreview.Label} ({dropTc})", gx0 + 7, ty + 22, clipFont, whiteTxt);
+                    canvas.DrawText($"+ {dropPreview.Label}  ({dropTc})", gx0 + 8, ty + 25, clipFont, whiteTxt);
                     canvas.Restore();
                 }
 
-                // Empty timeline subtle drop hint
                 if (timeline.Tracks.All(t => t.Clips.Count == 0) && dropPreview == null)
                 {
                     using var hintFont = new SKFont(SKTypeface.Default, 11.5f);
-                    using var hintPaint = new SKPaint { Color = new SKColor(96, 106, 124), IsAntialias = true };
-                    canvas.DrawText("Glissez-déposez vos vidéos, photos, musiques, titres ou effets directement sur ces pistes", HeaderWidth + 24, RulerHeight + 92, hintFont, hintPaint);
+                    using var hintPaint = new SKPaint { Color = new SKColor(92, 102, 122), IsAntialias = true };
+                    canvas.DrawText("Glissez vos vidéos, photos, musiques, titres ou effets directement sur ces pistes — Touche M : Marqueur", HeaderWidth + 24, RulerHeight + 104, hintFont, hintPaint);
                 }
 
                 canvas.Restore();
 
-                // Magnetic snap vertical guide line
                 if (snapGuideSec.HasValue)
                 {
                     float sx = HeaderWidth + (float)((snapGuideSec.Value - scrollOffsetSec) * pixelsPerSecond);
@@ -799,7 +880,7 @@ public sealed class TimelineCanvasControl : Control
                     {
                         using var snapPaint = new SKPaint
                         {
-                            Color = new SKColor(0, 232, 248, 220),
+                            Color = new SKColor(0, 238, 255, 230),
                             StrokeWidth = 1.6f,
                             PathEffect = SKPathEffect.CreateDash([4f, 3f], 0)
                         };
@@ -807,21 +888,27 @@ public sealed class TimelineCanvasControl : Control
                     }
                 }
 
-                // Razor hover cut preview line
                 if (razorHoverPos is { } rp && rp.X >= HeaderWidth && rp.Y > RulerHeight)
                 {
-                    using var razorPaint = new SKPaint { Color = new SKColor(244, 63, 94, 210), StrokeWidth = 1.5f, PathEffect = SKPathEffect.CreateDash([4f, 3f], 0) };
+                    using var razorPaint = new SKPaint { Color = new SKColor(244, 63, 94, 220), StrokeWidth = 1.6f, PathEffect = SKPathEffect.CreateDash([4f, 3f], 0) };
                     canvas.DrawLine((float)rp.X, RulerHeight, (float)rp.X, h, razorPaint);
                 }
 
-                // CapCut white vertical playhead line with rounded cap
+                // DaVinci/CapCut Playhead with luminous needle
                 float playX = HeaderWidth + (float)((timeline.PlayheadSeconds - scrollOffsetSec) * pixelsPerSecond);
                 if (playX >= HeaderWidth && playX <= w)
                 {
-                    using var phPaint = new SKPaint { Color = SKColors.White, StrokeWidth = 2f };
-                    using var capPaint = new SKPaint { Color = SKColors.White, IsAntialias = true };
-                    canvas.DrawLine(playX, 0, playX, h, phPaint);
-                    canvas.DrawRoundRect(SKRect.Create(playX - 5, 0, 10, 12), 3, 3, capPaint);
+                    using var phPaint = new SKPaint { Color = new SKColor(244, 63, 94), StrokeWidth = 1.8f };
+                    using var capPaint = new SKPaint { Color = new SKColor(244, 63, 94), IsAntialias = true };
+                    canvas.DrawLine(playX, 10, playX, h, phPaint);
+                    using var capPath = new SKPath();
+                    capPath.MoveTo(playX - 6, 0);
+                    capPath.LineTo(playX + 6, 0);
+                    capPath.LineTo(playX + 6, 9);
+                    capPath.LineTo(playX, 15);
+                    capPath.LineTo(playX - 6, 9);
+                    capPath.Close();
+                    canvas.DrawPath(capPath, capPaint);
                 }
             }
 
@@ -850,60 +937,137 @@ public sealed class TimelineCanvasControl : Control
 
             SKColor baseCol = trackKind switch
             {
-                TrackKind.Text => new SKColor(156, 56, 104),
-                TrackKind.Audio => new SKColor(15, 112, 82),
-                TrackKind.Adjustment => new SKColor(172, 108, 26),
-                _ => SKColor.TryParse(clip.ColorHex, out var parsed) ? parsed.WithAlpha(220) : new SKColor(32, 92, 158)
+                TrackKind.Text => new SKColor(156, 52, 106),
+                TrackKind.Audio => new SKColor(14, 118, 86),
+                TrackKind.Adjustment => new SKColor(178, 110, 24),
+                _ => SKColor.TryParse(clip.ColorHex, out var parsed) ? parsed.WithAlpha(225) : new SKColor(28, 92, 166)
             };
             if (isCrossTrackGhost) baseCol = baseCol.WithAlpha(180);
 
+            canvas.Save();
+            using var clipRRect = new SKRoundRect(clipRect, 5, 5);
+            canvas.ClipRoundRect(clipRRect, antialias: true);
+
+            // Base vertical gradient
             using (var fillPaint = new SKPaint { IsAntialias = true })
             {
                 fillPaint.Shader = SKShader.CreateLinearGradient(
                     new SKPoint(drawX, ty + 3),
                     new SKPoint(drawX, ty + TrackHeight - 3),
-                    [baseCol, new SKColor((byte)(baseCol.Red * 0.72), (byte)(baseCol.Green * 0.72), (byte)(baseCol.Blue * 0.72), baseCol.Alpha)],
+                    [baseCol, new SKColor((byte)(baseCol.Red * 0.65), (byte)(baseCol.Green * 0.65), (byte)(baseCol.Blue * 0.65), baseCol.Alpha)],
                     SKShaderTileMode.Clamp);
-                canvas.DrawRoundRect(clipRect, 5, 5, fillPaint);
+                canvas.DrawRect(clipRect, fillPaint);
             }
 
-            // Top header bar strip on clip
-            using var topStrip = new SKPaint { Color = new SKColor(0, 0, 0, 65) };
-            canvas.DrawRoundRect(SKRect.Create(drawX, ty + 3, drawW, 16), 4, 4, topStrip);
+            // Filmstrip thumbnail tiles for Video / Image clips
+            if (trackKind == TrackKind.Video && !string.IsNullOrEmpty(clip.AssetId) &&
+                owner._filmstripCache.TryGetValue(clip.AssetId, out var thumbImg) && thumbImg != null && drawW > 24)
+            {
+                float tileH = TrackHeight - 6;
+                float tileW = Math.Max(32f, tileH * (16f / 9f));
+                using var imgPaint = new SKPaint { Color = new SKColor(255, 255, 255, isCrossTrackGhost ? (byte)130 : (byte)185) };
+                for (float tx = drawX; tx < drawX + drawW; tx += tileW)
+                {
+                    var dst = SKRect.Create(tx, ty + 3, tileW, tileH);
+                    canvas.DrawImage(thumbImg, dst, new SKSamplingOptions(SKFilterMode.Linear), imgPaint);
+                }
+                using var scrim = new SKPaint { Color = new SKColor(10, 14, 22, 95) };
+                canvas.DrawRect(clipRect, scrim);
+            }
 
+            // Top label header bar
+            using var topStrip = new SKPaint { Color = new SKColor(8, 10, 16, 125) };
+            canvas.DrawRect(SKRect.Create(drawX, ty + 3, drawW, 16), topStrip);
+
+            // Audio waveform peaks
             if (mediaMap.TryGetValue(clip.AssetId, out var asset) && asset.AudioPeaks.Length > 0 && drawW > 30)
             {
-                using var wavePaint = new SKPaint { Color = new SKColor(255, 255, 255, 90), StrokeWidth = 2f };
+                using var wavePaint = new SKPaint { Color = new SKColor(220, 255, 245, 110), StrokeWidth = 2f };
                 int bars = Math.Min(asset.AudioPeaks.Length, (int)(drawW / 5));
                 for (int bi = 0; bi < bars; bi++)
                 {
                     float px = drawX + 6 + bi * ((drawW - 12) / Math.Max(1, bars));
-                    float amp = asset.AudioPeaks[bi % asset.AudioPeaks.Length] * 13f;
-                    canvas.DrawLine(px, ty + TrackHeight - 7, px, ty + TrackHeight - 7 - amp, wavePaint);
+                    float amp = asset.AudioPeaks[bi % asset.AudioPeaks.Length] * 14f;
+                    canvas.DrawLine(px, ty + TrackHeight - 5, px, ty + TrackHeight - 5 - amp, wavePaint);
                 }
             }
 
-            // Transition In / Out badges
+            // Transition In / Out indicators
             if (clip.TransitionIn.Type != TransitionType.None)
             {
-                using var trPaint = new SKPaint { Color = new SKColor(0, 212, 230, 220), IsAntialias = true };
-                canvas.DrawRoundRect(SKRect.Create(drawX + 2, ty + 21, 9, 12), 2, 2, trPaint);
+                using var trPaint = new SKPaint { Color = new SKColor(0, 218, 236, 225), IsAntialias = true };
+                canvas.DrawRoundRect(SKRect.Create(drawX + 2, ty + 21, 9, 13), 2, 2, trPaint);
             }
             if (clip.TransitionOut.Type != TransitionType.None && drawW > 22)
             {
-                using var trPaint = new SKPaint { Color = new SKColor(0, 212, 230, 220), IsAntialias = true };
-                canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 11, ty + 21, 9, 12), 2, 2, trPaint);
+                using var trPaint = new SKPaint { Color = new SKColor(0, 218, 236, 225), IsAntialias = true };
+                canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 11, ty + 21, 9, 13), 2, 2, trPaint);
             }
+
+            // Live Keyframe Diamonds along bottom strip of clip
+            var kfTimes = clip.TransformKeyframes.Values.SelectMany(t => t.Keyframes.Select(k => k.TimeSeconds))
+                .Concat(clip.Effects.SelectMany(fx => fx.Keyframes.Values.SelectMany(t => t.Keyframes.Select(k => k.TimeSeconds))))
+                .Distinct();
+            using var kfFill = new SKPaint { Color = new SKColor(251, 191, 36), IsAntialias = true };
+            foreach (double kt in kfTimes)
+            {
+                float kx = HeaderWidth + (float)((clip.StartSeconds + kt - scrollOffsetSec) * pixelsPerSecond);
+                if (kx < drawX + 4 || kx > drawX + drawW - 4) continue;
+                float ky = ty + TrackHeight - 9;
+                using var d = new SKPath();
+                d.MoveTo(kx, ky - 3.5f);
+                d.LineTo(kx + 3.5f, ky);
+                d.LineTo(kx, ky + 3.5f);
+                d.LineTo(kx - 3.5f, ky);
+                d.Close();
+                canvas.DrawPath(d, kfFill);
+            }
+
+            bool isDropTarget = dropPreview != null && dropPreview.HighlightClipId == clip.Id;
+            if (isDropTarget && dropPreview != null)
+            {
+                if (dropPreview.Kind == StudioDragKind.Transition)
+                {
+                    float edgeX = dropPreview.TransitionEdge == "out" ? drawX + drawW - 14 : drawX + 2;
+                    using var glow = new SKPaint { Color = new SKColor(0, 238, 255, 240), IsAntialias = true };
+                    canvas.DrawRoundRect(SKRect.Create(edgeX, ty + 3, 12, TrackHeight - 6), 4, 4, glow);
+                }
+                else
+                {
+                    using var overlay = new SKPaint { Color = new SKColor(0, 209, 224, 88), IsAntialias = true };
+                    canvas.DrawRect(clipRect, overlay);
+                }
+            }
+
+            // Clip Title + Pro Status Tags (FX / LUT / Speed / Reverse / Freeze / Ramp)
+            string tags = "";
+            if (clip.IsFrozen) tags += " • FREEZE";
+            if (clip.Reversed) tags += " • REV";
+            if (clip.SpeedRamp != SpeedRampPreset.Constant) tags += $" • {clip.SpeedRamp}";
+            else if (Math.Abs(clip.Speed - 1.0) > 0.02) tags += $" • {clip.Speed:F1}x";
+            if (clip.Effects.Count > 0) tags += $" • {clip.Effects.Count} FX";
+            if (!string.IsNullOrWhiteSpace(clip.ColorGrade.LutId)) tags += " • LUT";
+            canvas.DrawText($"{clip.Name}{tags}", drawX + 8, ty + 14.5f, clipFont, whiteTxt);
+
+            if (isDropTarget && dropPreview != null)
+            {
+                using var dropTag = new SKPaint { Color = new SKColor(224, 252, 255), IsAntialias = true };
+                string verb = dropPreview.Kind == StudioDragKind.Transition
+                    ? (dropPreview.TransitionEdge == "out" ? "Sortie: " : "Entrée: ")
+                    : "+ ";
+                canvas.DrawText($"{verb}{dropPreview.Label}", drawX + 8, ty + 31, smallFont, dropTag);
+            }
+
+            canvas.Restore();
 
             bool selected = clip.Id == timeline?.SelectedClipId;
             bool hovered = clip.Id == hoveredClipId;
-            bool isDropTarget = dropPreview != null && dropPreview.HighlightClipId == clip.Id;
 
             using var borderPaint = new SKPaint
             {
                 Color = isDropTarget ? new SKColor(0, 240, 255)
-                    : selected ? new SKColor(0, 216, 232)
-                    : hovered ? new SKColor(255, 255, 255, 130)
+                    : selected ? new SKColor(0, 218, 236)
+                    : hovered ? new SKColor(255, 255, 255, 145)
                     : new SKColor(255, 255, 255, 48),
                 Style = SKPaintStyle.Stroke,
                 StrokeWidth = isDropTarget ? 2.6f : selected ? 2.2f : hovered ? 1.5f : 1f,
@@ -911,46 +1075,12 @@ public sealed class TimelineCanvasControl : Control
             };
             canvas.DrawRoundRect(clipRect, 5, 5, borderPaint);
 
-            // Visible trim handles on selected or hovered clip
             if ((selected || hovered) && drawW >= 26)
             {
-                using var handlePaint = new SKPaint { Color = selected ? new SKColor(0, 228, 245) : new SKColor(235, 240, 248, 190), IsAntialias = true };
-                canvas.DrawRoundRect(SKRect.Create(drawX + 1.5f, ty + 11, 3.5f, TrackHeight - 22), 2, 2, handlePaint);
-                canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 5f, ty + 11, 3.5f, TrackHeight - 22), 2, 2, handlePaint);
+                using var handlePaint = new SKPaint { Color = selected ? new SKColor(0, 232, 248) : new SKColor(235, 240, 248, 200), IsAntialias = true };
+                canvas.DrawRoundRect(SKRect.Create(drawX + 1.5f, ty + 12, 3.5f, TrackHeight - 24), 2, 2, handlePaint);
+                canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 5f, ty + 12, 3.5f, TrackHeight - 24), 2, 2, handlePaint);
             }
-
-            // Transition / Effect / LUT live drop overlay on target clip
-            if (isDropTarget && dropPreview != null)
-            {
-                if (dropPreview.Kind == StudioDragKind.Transition)
-                {
-                    float edgeX = dropPreview.TransitionEdge == "out" ? drawX + drawW - 14 : drawX + 2;
-                    using var glow = new SKPaint { Color = new SKColor(0, 238, 255, 235), IsAntialias = true };
-                    canvas.DrawRoundRect(SKRect.Create(edgeX, ty + 3, 12, TrackHeight - 6), 4, 4, glow);
-                }
-                else
-                {
-                    using var overlay = new SKPaint { Color = new SKColor(0, 198, 215, 75), IsAntialias = true };
-                    canvas.DrawRoundRect(clipRect, 5, 5, overlay);
-                }
-            }
-
-            canvas.Save();
-            canvas.ClipRect(clipRect);
-            string fxTag = clip.Effects.Count > 0 ? $" • {clip.Effects.Count} FX" : "";
-            string lutTag = !string.IsNullOrWhiteSpace(clip.ColorGrade.LutId) ? " • LUT" : "";
-            string speedTag = Math.Abs(clip.Speed - 1.0) > 0.02 ? $" • {clip.Speed:F1}x" : "";
-            canvas.DrawText($"{clip.Name}{fxTag}{lutTag}{speedTag}", drawX + 8, ty + 15, clipFont, whiteTxt);
-
-            if (isDropTarget && dropPreview != null)
-            {
-                using var dropTag = new SKPaint { Color = new SKColor(220, 252, 255), IsAntialias = true };
-                string verb = dropPreview.Kind == StudioDragKind.Transition
-                    ? (dropPreview.TransitionEdge == "out" ? "Sortie: " : "Entrée: ")
-                    : "+ ";
-                canvas.DrawText($"{verb}{dropPreview.Label}", drawX + 8, ty + 29, smallFont, dropTag);
-            }
-            canvas.Restore();
         }
 
         private static void DrawTrackGlyph(SKCanvas canvas, TrackKind kind, float x, float y, SKColor color)

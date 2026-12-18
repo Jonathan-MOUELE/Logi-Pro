@@ -103,7 +103,7 @@ public sealed class SkiaFrameCompositor
                     continue;
 
                 double localTime = Math.Max(0, timeSeconds - clip.StartSeconds);
-                double sourceTime = clip.SourceInSeconds + localTime * Math.Max(0.05, clip.Speed);
+                double sourceTime = clip.EvaluateSourceTime(localTime, asset.DurationSeconds);
 
                 using var rawFrame = ResolveAssetFrame(asset, w, h, sourceTime);
                 if (rawFrame == null) continue;

@@ -91,6 +91,7 @@
                           dnd:StudioDragDrop.DragKind="PhotoFilter"
                           dnd:StudioDragDrop.DragId="{Binding Preset}"
                           dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                          dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                           ToolTip.Tip="Glissez sur la photo ou cliquez"
                           Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyPhotoFilterCommand}"
                           CommandParameter="{Binding Preset}">

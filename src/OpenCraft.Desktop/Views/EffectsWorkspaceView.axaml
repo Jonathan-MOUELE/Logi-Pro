@@ -35,6 +35,7 @@
                         dnd:StudioDragDrop.DragKind="Effect"
                         dnd:StudioDragDrop.DragId="{Binding Type}"
                         dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                        dnd:StudioDragDrop.DragPreview="{Binding Thumbnail}"
                         ToolTip.Tip="Glissez vers le lecteur ou cliquez pour appliquer"
                         Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
                         CommandParameter="{Binding Type}">

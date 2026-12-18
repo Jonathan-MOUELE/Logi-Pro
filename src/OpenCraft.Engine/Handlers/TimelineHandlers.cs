@@ -420,10 +420,178 @@ internal static class TimelineHandlers
                 if (clip == null) return CommandResult.Fail("Clip introuvable.");
 
                 if (args.GetFloat("volume") is { } vol) clip.Volume = Math.Clamp(vol, 0f, 2f);
+                if (args.GetFloat("pan") is { } pan) clip.AudioPan = Math.Clamp(pan, -1f, 1f);
                 if (args.GetDouble("fadeInSec") is { } fi) clip.AudioFadeInSec = Math.Clamp(fi, 0, 10);
                 if (args.GetDouble("fadeOutSec") is { } fo) clip.AudioFadeOutSec = Math.Clamp(fo, 0, 10);
                 if (args.GetBool("muted") is { } m) clip.Muted = m;
                 return CommandResult.Ok($"Audio du clip '{clip.Name}' mis à jour.");
+            });
+
+        registry.Register(
+            "timeline.add_marker",
+            "timeline",
+            "Ajoute un marqueur coloré DaVinci à la position de la tête de lecture.",
+            """{"type":"object","properties":{"timeSeconds":{"type":"number"},"label":{"type":"string"},"colorHex":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                double t = Math.Max(0, args.GetDouble("timeSeconds") ?? session.Project.Timeline.PlayheadSeconds);
+                string label = args.GetString("label") ?? $"M{session.Project.Timeline.Markers.Count + 1}";
+                string color = args.GetString("colorHex") ?? "#00D1E0";
+                var marker = new TimelineMarker { TimeSeconds = t, Label = label, ColorHex = color };
+                session.Project.Timeline.Markers.Add(marker);
+                session.Project.Timeline.Markers.Sort((a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
+                return CommandResult.Ok($"Marqueur '{label}' posé à {t:F2}s.", new { marker.Id, marker.TimeSeconds, marker.Label });
+            });
+
+        registry.Register(
+            "timeline.delete_marker",
+            "timeline",
+            "Supprime un marqueur de la timeline par ID (ou le marqueur le plus proche de la tête de lecture).",
+            """{"type":"object","properties":{"markerId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? id = args.GetString("markerId");
+                var markers = session.Project.Timeline.Markers;
+                if (markers.Count == 0) return CommandResult.Fail("Aucun marqueur.");
+                TimelineMarker? target = !string.IsNullOrWhiteSpace(id)
+                    ? markers.FirstOrDefault(m => m.Id == id)
+                    : markers.OrderBy(m => Math.Abs(m.TimeSeconds - session.Project.Timeline.PlayheadSeconds)).FirstOrDefault();
+                if (target == null) return CommandResult.Fail("Marqueur introuvable.");
+                markers.Remove(target);
+                return CommandResult.Ok($"Marqueur '{target.Label}' supprimé.");
+            });
+
+        registry.Register(
+            "timeline.ripple_delete_clip",
+            "timeline",
+            "Suppression propagée (Ripple Delete) : efface le clip et comble automatiquement l'espace sur la piste.",
+            """{"type":"object","properties":{"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out var track);
+                if (clip == null || track == null) return CommandResult.Fail("Clip introuvable.");
+                double shift = clip.DurationSeconds;
+                double removedStart = clip.StartSeconds;
+                track.Clips.Remove(clip);
+                foreach (var downstream in track.Clips.Where(c => c.StartSeconds >= removedStart))
+                    downstream.StartSeconds = Math.Max(0, downstream.StartSeconds - shift);
+                if (session.Project.Timeline.SelectedClipId == clip.Id)
+                    session.Project.Timeline.SelectedClipId = null;
+                return CommandResult.Ok($"Suppression propagée effectuée (-{shift:F2}s).");
+            });
+
+        registry.Register(
+            "timeline.freeze_frame",
+            "timeline",
+            "Crée un arrêt sur image (Freeze Frame) à la tête de lecture sur le clip sélectionné.",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"freezeDurationSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out var track);
+                if (clip == null || track == null) return CommandResult.Fail("Clip introuvable.");
+                double freezeDur = Math.Clamp(args.GetDouble("freezeDurationSeconds") ?? 2.0, 0.2, 30.0);
+                double at = Math.Clamp(session.Project.Timeline.PlayheadSeconds, clip.StartSeconds, clip.EndSeconds);
+                double localT = at - clip.StartSeconds;
+                double frozenSrcTime = clip.EvaluateSourceTime(localT, 0);
+
+                // Shift downstream clips to make room for freeze frame
+                foreach (var c in track.Clips.Where(c => c.Id != clip.Id && c.StartSeconds >= at))
+                    c.StartSeconds += freezeDur;
+
+                var freezeClip = clip.Clone();
+                freezeClip.Id = Guid.NewGuid().ToString("N")[..8];
+                freezeClip.Name = $"{clip.Name} [Arrêt]";
+                freezeClip.StartSeconds = at;
+                freezeClip.DurationSeconds = freezeDur;
+                freezeClip.SourceInSeconds = frozenSrcTime;
+                freezeClip.IsFrozen = true;
+                freezeClip.Speed = 1.0;
+                freezeClip.ColorHex = "#0EA5E9";
+                freezeClip.TransitionIn = new ClipTransition();
+                freezeClip.TransitionOut = new ClipTransition();
+
+                if (at > clip.StartSeconds + 0.05 && at < clip.EndSeconds - 0.05)
+                {
+                    double rightDur = clip.EndSeconds - at;
+                    var rightClip = clip.Clone();
+                    rightClip.Id = Guid.NewGuid().ToString("N")[..8];
+                    rightClip.StartSeconds = at + freezeDur;
+                    rightClip.DurationSeconds = rightDur;
+                    rightClip.SourceInSeconds = frozenSrcTime;
+                    clip.DurationSeconds = at - clip.StartSeconds;
+                    track.Clips.Add(rightClip);
+                }
+                else
+                {
+                    freezeClip.StartSeconds = clip.EndSeconds;
+                }
+
+                track.Clips.Add(freezeClip);
+                session.Project.Timeline.SelectedClipId = freezeClip.Id;
+                return CommandResult.Ok($"Arrêt sur image ({freezeDur:F1}s) inséré.", new { freezeClip.Id });
+            });
+
+        registry.Register(
+            "timeline.toggle_reverse",
+            "timeline",
+            "Inverse le sens de lecture d'un clip (lecture arrière).",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"reversed":{"type":"boolean"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+                clip.Reversed = args.GetBool("reversed") ?? !clip.Reversed;
+                return CommandResult.Ok(clip.Reversed ? $"Lecture inversée activée sur '{clip.Name}'." : $"Lecture normale rétablie sur '{clip.Name}'.");
+            });
+
+        registry.Register(
+            "timeline.set_speed_ramp",
+            "timeline",
+            "Applique une courbe de variation de vitesse (Speed Ramp : Constant, Montage, HeroMoment, BulletTime, FlashIn, FlashOut, JumpCut).",
+            """{"type":"object","required":["preset"],"properties":{"clipId":{"type":"string"},"preset":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+                if (!Enum.TryParse<SpeedRampPreset>(args.GetString("preset"), true, out var sr))
+                    return CommandResult.Fail("Courbe de vitesse invalide.");
+                clip.SpeedRamp = sr;
+                return CommandResult.Ok($"Speed Ramp '{sr}' appliqué sur '{clip.Name}'.");
+            });
+
+        registry.Register(
+            "timeline.set_track_mixer",
+            "timeline",
+            "Règle le volume, le panoramique, le muet et le solo d'une piste ou du Master.",
+            """{"type":"object","properties":{"trackId":{"type":"string"},"volume":{"type":"number"},"pan":{"type":"number"},"muted":{"type":"boolean"},"solo":{"type":"boolean"},"masterVolume":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                if (args.GetFloat("masterVolume") is { } mv)
+                    session.Project.Timeline.MasterVolume = Math.Clamp(mv, 0f, 2f);
+
+                string? trackId = args.GetString("trackId");
+                if (!string.IsNullOrWhiteSpace(trackId))
+                {
+                    var track = session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == trackId);
+                    if (track == null) return CommandResult.Fail("Piste introuvable.");
+                    if (args.GetFloat("volume") is { } tv) track.Volume = Math.Clamp(tv, 0f, 2f);
+                    if (args.GetFloat("pan") is { } tp) track.Pan = Math.Clamp(tp, -1f, 1f);
+                    if (args.GetBool("muted") is { } tm) track.Muted = tm;
+                    if (args.GetBool("solo") is { } ts) track.Solo = ts;
+                    return CommandResult.Ok($"Mixeur piste '{track.Name}' mis à jour.");
+                }
+                return CommandResult.Ok("Mixeur Master mis à jour.");
             });
     }
 }

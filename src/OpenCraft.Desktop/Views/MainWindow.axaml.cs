@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,40 +18,229 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         KeyDown += OnStudioKeyDown;
+
+        // 60fps In-Window Floating Drag & Drop Tunnel Tracking
+        AddHandler(InputElement.PointerMovedEvent, OnGlobalPointerMoved, RoutingStrategies.Tunnel);
+        AddHandler(InputElement.PointerReleasedEvent, OnGlobalPointerReleased, RoutingStrategies.Tunnel);
+
+        StudioDragDrop.DragStarted += OnInAppDragStarted;
+        StudioDragDrop.DragMoved += OnInAppDragMoved;
+        StudioDragDrop.DragEnded += OnInAppDragEnded;
+
+        // External OS Explorer File/Folder Drop Handlers
         AddHandler(DragDrop.DragEnterEvent, OnWindowDragEnter, RoutingStrategies.Bubble);
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOverTunnel, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver, RoutingStrategies.Bubble);
         AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave, RoutingStrategies.Bubble);
         AddHandler(DragDrop.DropEvent, OnWindowDropTunnel, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DropEvent, OnWindowDrop, RoutingStrategies.Bubble);
+
         Closed += (_, _) =>
         {
+            StudioDragDrop.DragStarted -= OnInAppDragStarted;
+            StudioDragDrop.DragMoved -= OnInAppDragMoved;
+            StudioDragDrop.DragEnded -= OnInAppDragEnded;
             _cleanFeed?.Close();
             (DataContext as IDisposable)?.Dispose();
         };
     }
 
+    private void OnTitleBarDragPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (e.Source is Button || e.Source is TextBox || e.Source is ComboBox) return;
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            BeginMoveDrag(e);
+    }
+
+    private void OnMinimizeWindowClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeRestoreWindowClick(object? sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseWindowClick(object? sender, RoutedEventArgs e) => Close();
+
+    // --- 60fps In-App Floating Drag & Drop Handlers ---
+    private void OnGlobalPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (StudioDragDrop.HandleWindowPointerMoved(this, e))
+            e.Handled = true;
+    }
+
+    private void OnGlobalPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (StudioDragDrop.HandleWindowPointerReleased(this, e))
+            e.Handled = true;
+    }
+
+    private void OnInAppDragStarted(object? sender, (StudioDragPayload Payload, Point WindowPos) ev)
+    {
+        DragGhostBadge.Text = StudioDragDrop.GetKindBadge(ev.Payload.Kind);
+        DragGhostLabel.Text = ev.Payload.Label;
+        if (ev.Payload.PreviewBitmap != null)
+        {
+            DragGhostImage.Source = ev.Payload.PreviewBitmap;
+            DragGhostImgHost.IsVisible = true;
+        }
+        else
+        {
+            DragGhostImage.Source = null;
+            DragGhostImgHost.IsVisible = false;
+        }
+        DragGhostCard.IsVisible = true;
+        PositionDragGhost(ev.WindowPos);
+    }
+
+    private void OnInAppDragMoved(object? sender, (StudioDragPayload Payload, Point WindowPos) ev)
+    {
+        PositionDragGhost(ev.WindowPos);
+        UpdateInAppDropTargets(ev.WindowPos, ev.Payload);
+    }
+
+    private void OnInAppDragEnded(object? sender, (StudioDragPayload Payload, Point WindowPos, bool Cancelled) ev)
+    {
+        DragGhostCard.IsVisible = false;
+        ClearAllInAppPreviews();
+        if (!ev.Cancelled)
+            CommitInAppDrop(ev.WindowPos, ev.Payload);
+    }
+
+    private void PositionDragGhost(Point winPos)
+    {
+        double x = Math.Clamp(winPos.X + 14, 4, Math.Max(4, Bounds.Width - 220));
+        double y = Math.Clamp(winPos.Y + 14, 4, Math.Max(4, Bounds.Height - 54));
+        Canvas.SetLeft(DragGhostCard, x);
+        Canvas.SetTop(DragGhostCard, y);
+    }
+
+    private bool TryGetLocalPointIfInside(Control target, Point winPos, out Point localPt)
+    {
+        localPt = default;
+        if (!target.IsEffectivelyVisible || target.Bounds.Width <= 1 || target.Bounds.Height <= 1)
+            return false;
+        var pt = this.TranslatePoint(winPos, target);
+        if (pt is not { } p) return false;
+        if (p.X < 0 || p.Y < 0 || p.X > target.Bounds.Width || p.Y > target.Bounds.Height)
+            return false;
+        localPt = p;
+        return true;
+    }
+
+    private void ClearAllInAppPreviews()
+    {
+        EditView.TimelineCanvas.ClearDragPreview();
+        EditView.Viewport.ClearDragPreview();
+        PhotoView.Viewport.ClearDragPreview();
+        ColorView.Viewport.ClearDragPreview();
+        EffectsView.Viewport.ClearDragPreview();
+        PhotoView.ClearLayerDragHighlights();
+    }
+
+    private void UpdateInAppDropTargets(Point winPos, StudioDragPayload payload)
+    {
+        if (payload.Kind == StudioDragKind.PhotoLayer)
+        {
+            PhotoView.UpdateInAppLayerDrag(this, winPos, payload);
+            return;
+        }
+
+        // 1. Timeline Canvas (Edit Workspace)
+        if (TryGetLocalPointIfInside(EditView.TimelineCanvas, winPos, out var tlPt))
+        {
+            EditView.TimelineCanvas.UpdateInAppDrag(tlPt, payload);
+            EditView.Viewport.ClearDragPreview();
+            return;
+        }
+        EditView.TimelineCanvas.ClearDragPreview();
+
+        // 2. Active Viewport Canvas (Edit / Photo / Color / Effects)
+        SkiaViewportControl[] viewports = [EditView.Viewport, PhotoView.Viewport, ColorView.Viewport, EffectsView.Viewport];
+        foreach (var vp in viewports)
+        {
+            if (TryGetLocalPointIfInside(vp, winPos, out _))
+                vp.UpdateInAppDrag(payload);
+            else
+                vp.ClearDragPreview();
+        }
+    }
+
+    private void CommitInAppDrop(Point winPos, StudioDragPayload payload)
+    {
+        if (payload.Kind == StudioDragKind.PhotoLayer)
+        {
+            PhotoView.CommitInAppLayerDrag(this, winPos, payload);
+            return;
+        }
+
+        if (TryGetLocalPointIfInside(EditView.TimelineCanvas, winPos, out var tlPt))
+        {
+            EditView.TimelineCanvas.CommitInAppDrag(tlPt, payload);
+            return;
+        }
+
+        SkiaViewportControl[] viewports = [EditView.Viewport, PhotoView.Viewport, ColorView.Viewport, EffectsView.Viewport];
+        foreach (var vp in viewports)
+        {
+            if (TryGetLocalPointIfInside(vp, winPos, out _))
+            {
+                vp.CommitInAppDrag(payload);
+                return;
+            }
+        }
+    }
+
+    // --- External OS Explorer File / Folder Drop Handlers ---
     private void OnWindowDragOverTunnel(object? sender, DragEventArgs e)
     {
-        if (DataContext is StudioViewModel vm && (e.Source is TimelineCanvasControl || e.Source is SkiaViewportControl))
+        if (DataContext is not StudioViewModel vm) return;
+        if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
+
+        // If cursor is directly over the Timeline canvas, route straight to Timeline ghost preview!
+        var winPos = e.GetPosition(this);
+        if (!vm.IsWelcomeHubOpen && vm.IsEditWorkspace && TryGetLocalPointIfInside(EditView.TimelineCanvas, winPos, out var tlPt))
+        {
+            vm.IsExternalFileDragActive = false;
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            EditView.TimelineCanvas.HandleExternalDragOver(tlPt, StudioDragDrop.ExtractLocalPaths(e.DataTransfer));
+            return;
+        }
+        EditView.TimelineCanvas.ClearDragPreview();
+
+        if (e.Source is SkiaViewportControl)
             vm.IsExternalFileDragActive = false;
     }
 
-    private void OnWindowDropTunnel(object? sender, DragEventArgs e)
+    private async void OnWindowDropTunnel(object? sender, DragEventArgs e)
     {
-        if (DataContext is StudioViewModel vm)
-            vm.IsExternalFileDragActive = false;
+        if (DataContext is not StudioViewModel vm) return;
+        vm.IsExternalFileDragActive = false;
+
+        if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
+        var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
+        if (paths.Count == 0) return;
+
+        var winPos = e.GetPosition(this);
+        if (!vm.IsWelcomeHubOpen && vm.IsEditWorkspace && TryGetLocalPointIfInside(EditView.TimelineCanvas, winPos, out var tlPt))
+        {
+            e.Handled = true;
+            EditView.TimelineCanvas.HandleExternalDrop(tlPt, paths);
+            return;
+        }
+        EditView.TimelineCanvas.ClearDragPreview();
+
+        if (!vm.IsWelcomeHubOpen && vm.IsPhotoWorkspace && TryGetLocalPointIfInside(PhotoView.Viewport, winPos, out _))
+        {
+            e.Handled = true;
+            PhotoView.Viewport.ClearDragPreview();
+            await vm.HandleExternalDropAsync(paths);
+        }
     }
 
-    private void OnWindowDragEnter(object? sender, DragEventArgs e)
-    {
-        UpdateWindowExternalDragOverlay(e);
-    }
-
-    private void OnWindowDragOver(object? sender, DragEventArgs e)
-    {
-        UpdateWindowExternalDragOverlay(e);
-    }
+    private void OnWindowDragEnter(object? sender, DragEventArgs e) => UpdateWindowExternalDragOverlay(e);
+    private void OnWindowDragOver(object? sender, DragEventArgs e) => UpdateWindowExternalDragOverlay(e);
 
     private void UpdateWindowExternalDragOverlay(DragEventArgs e)
     {
@@ -65,11 +255,6 @@ public partial class MainWindow : Window
                 : $"Importer {paths.Count} fichiers ou dossiers dans votre projet";
             vm.IsExternalFileDragActive = true;
         }
-        else if (StudioDragDrop.TryGetPayload(e.DataTransfer) != null)
-        {
-            e.DragEffects = DragDropEffects.None;
-            vm.IsExternalFileDragActive = false;
-        }
         else
         {
             e.DragEffects = DragDropEffects.None;
@@ -81,6 +266,7 @@ public partial class MainWindow : Window
     {
         if (DataContext is StudioViewModel vm)
             vm.IsExternalFileDragActive = false;
+        EditView.TimelineCanvas.ClearDragPreview();
     }
 
     private async void OnWindowDrop(object? sender, DragEventArgs e)
@@ -130,15 +316,10 @@ public partial class MainWindow : Window
         };
 
         vm.WebcamFrameRendered += (_, img) => WebcamView.Viewport.SetFrame(img);
-
         vm.ScopesUpdated += (_, scopes) => ColorView.Scopes.UpdateScopes(scopes);
-
-        vm.TimelineUpdated += (_, _) =>
-            EditView.TimelineCanvas.UpdateTimeline(vm.Session.Project.Timeline, vm.Session.Project.MediaBin);
-
+        vm.TimelineUpdated += (_, _) => EditView.TimelineCanvas.UpdateTimeline(vm.Session.Project.Timeline, vm.Session.Project.MediaBin);
         vm.ColorDeckSynced += (_, grade) => ColorView.SyncFromGrade(vm, grade);
 
-        // Initial sync
         vm.RenderCurrentFrame();
         EditView.TimelineCanvas.UpdateTimeline(vm.Session.Project.Timeline, vm.Session.Project.MediaBin);
         ColorView.SyncFromGrade(vm, vm.Session.Project.Timeline.FindClip(vm.Session.Project.Timeline.SelectedClipId, out _)?.ColorGrade ?? vm.Session.Project.Timeline.MasterGrade);
@@ -148,47 +329,22 @@ public partial class MainWindow : Window
     {
         if (DataContext is not StudioViewModel vm) return;
 
+        if (e.Key == Key.Escape && StudioDragDrop.CancelIfDragging())
+        {
+            e.Handled = true;
+            return;
+        }
+
         bool ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        if (ctrlOrCmd && e.Key == Key.K)
-        {
-            vm.ToggleCommandPaletteCommand.Execute(null);
-            e.Handled = true;
-            return;
-        }
-        if (ctrlOrCmd && e.Key == Key.Z)
-        {
-            vm.UndoCommand.Execute(null);
-            vm.ShowToast("Action annulée");
-            e.Handled = true;
-            return;
-        }
-        if (ctrlOrCmd && e.Key == Key.Y)
-        {
-            vm.RedoCommand.Execute(null);
-            vm.ShowToast("Action rétablie");
-            e.Handled = true;
-            return;
-        }
-        if (ctrlOrCmd && e.Key == Key.S)
-        {
-            if (vm.TrySaveCurrentDraft())
-                vm.ShowToast("Projet sauvegardé");
-            e.Handled = true;
-            return;
-        }
-        if (ctrlOrCmd && e.Key == Key.D)
-        {
-            vm.DuplicateSelectedClipCommand.Execute(null);
-            e.Handled = true;
-            return;
-        }
-        if (ctrlOrCmd && e.Key == Key.B)
-        {
-            vm.SplitSelectedClipAtPlayheadCommand.Execute(null);
-            vm.ShowToast("Clip coupé à la tête de lecture");
-            e.Handled = true;
-            return;
-        }
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (ctrlOrCmd && e.Key == Key.K) { vm.ToggleCommandPaletteCommand.Execute(null); e.Handled = true; return; }
+        if (ctrlOrCmd && e.Key == Key.Z) { vm.UndoCommand.Execute(null); vm.ShowToast("Action annulée"); e.Handled = true; return; }
+        if (ctrlOrCmd && e.Key == Key.Y) { vm.RedoCommand.Execute(null); vm.ShowToast("Action rétablie"); e.Handled = true; return; }
+        if (ctrlOrCmd && e.Key == Key.S) { if (vm.TrySaveCurrentDraft()) vm.ShowToast("Projet sauvegardé"); e.Handled = true; return; }
+        if (ctrlOrCmd && e.Key == Key.D) { vm.DuplicateSelectedClipCommand.Execute(null); e.Handled = true; return; }
+        if (ctrlOrCmd && e.Key == Key.B) { vm.SplitSelectedClipAtPlayheadCommand.Execute(null); vm.ShowToast("Clip coupé à la tête de lecture"); e.Handled = true; return; }
+
         if (e.Key == Key.Escape)
         {
             if (vm.IsCommandPaletteOpen) { vm.IsCommandPaletteOpen = false; e.Handled = true; return; }
@@ -203,58 +359,44 @@ public partial class MainWindow : Window
         {
             case Key.Space:
             case Key.K:
-                vm.TogglePlayPause();
-                e.Handled = true;
-                break;
+                vm.TogglePlayPause(); e.Handled = true; break;
             case Key.L:
-                if (!vm.IsPlaying) vm.TogglePlayPause();
-                e.Handled = true;
-                break;
+                if (!vm.IsPlaying) vm.TogglePlayPause(); e.Handled = true; break;
             case Key.J:
-                vm.StepFrameBy(-5);
-                e.Handled = true;
-                break;
+                vm.StepFrameBy(-5); e.Handled = true; break;
+            case Key.M:
+                vm.AddTimelineMarkerCommand.Execute(null); e.Handled = true; break;
+            case Key.Up when shift:
+                vm.JumpToPrevMarkerCommand.Execute(null); e.Handled = true; break;
+            case Key.Down when shift:
+                vm.JumpToNextMarkerCommand.Execute(null); e.Handled = true; break;
             case Key.Left:
-                vm.StepFrameBy(-1);
-                e.Handled = true;
-                break;
+                vm.StepFrameBy(-1); e.Handled = true; break;
             case Key.Right:
-                vm.StepFrameBy(1);
-                e.Handled = true;
-                break;
+                vm.StepFrameBy(1); e.Handled = true; break;
             case Key.Home:
-                vm.ScrubTimeline(0);
-                e.Handled = true;
-                break;
+                vm.ScrubTimeline(0); e.Handled = true; break;
             case Key.B:
-                vm.TimelineTool = TimelineToolMode.Razor;
-                e.Handled = true;
-                break;
+                vm.TimelineTool = TimelineToolMode.Razor; e.Handled = true; break;
             case Key.V:
-                if (vm.ActiveWorkspace == WorkspaceTab.Photo)
-                    vm.PhotoTool = PhotoToolMode.Select;
-                else
-                    vm.TimelineTool = TimelineToolMode.Select;
-                e.Handled = true;
-                break;
+                if (vm.ActiveWorkspace == WorkspaceTab.Photo) vm.PhotoTool = PhotoToolMode.Select;
+                else vm.TimelineTool = TimelineToolMode.Select;
+                e.Handled = true; break;
             case Key.Delete:
             case Key.Back:
                 if (vm.ActiveWorkspace == WorkspaceTab.Edit && vm.HasSelectedClip)
                 {
-                    vm.DeleteSelectedClipCommand.Execute(null);
+                    if (shift) vm.RippleDeleteSelectedClipCommand.Execute(null);
+                    else vm.DeleteSelectedClipCommand.Execute(null);
                     e.Handled = true;
                 }
                 break;
             case Key.OemPlus:
             case Key.Add:
-                vm.ZoomTimelineInCommand.Execute(null);
-                e.Handled = true;
-                break;
+                vm.ZoomTimelineInCommand.Execute(null); e.Handled = true; break;
             case Key.OemMinus:
             case Key.Subtract:
-                vm.ZoomTimelineOutCommand.Execute(null);
-                e.Handled = true;
-                break;
+                vm.ZoomTimelineOutCommand.Execute(null); e.Handled = true; break;
         }
     }
 
@@ -274,11 +416,7 @@ public partial class MainWindow : Window
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;
-        if (vm.TrySaveCurrentDraft())
-        {
-            vm.ShowToast("Projet sauvegardé");
-            return;
-        }
+        if (vm.TrySaveCurrentDraft()) { vm.ShowToast("Projet sauvegardé"); return; }
 
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 
 namespace OpenCraft.Desktop.Services;
@@ -24,51 +25,31 @@ public sealed record StudioDragPayload(
     StudioDragKind Kind,
     string Id,
     string Label,
-    double DefaultDurationSeconds = 5.0);
+    double DefaultDurationSeconds = 5.0,
+    Bitmap? PreviewBitmap = null);
 
 /// <summary>
-/// Unified Avalonia 12 Drag & Drop engine supporting both OS Explorer file/folder drops
-/// and in-app CapCut-style drag-and-drop (Media, Transitions, Text, 3D LUTs, Effects, Motion, Photo Layers).
+/// High-reliability 60fps In-Window Floating Drag & Drop Manager + External OS Explorer Drop Extractor.
+/// Avoids Win32 OLE modal loop failures on Avalonia Buttons/Controls while rendering a live floating
+/// ghost card directly under the cursor across Timeline, Player, Color, Effects, and Photo workspaces.
 /// </summary>
 public static class StudioDragDrop
 {
-    public static readonly DataFormat<StudioDragPayload> PayloadFormat =
-        DataFormat.CreateInProcessFormat<StudioDragPayload>("opencraft.studio.payload");
+    private static Control? _pendingSource;
+    private static Point _pressWindowPos;
+    private static bool _isDragging;
 
     public static StudioDragPayload? ActivePayload { get; private set; }
+    public static Point CurrentWindowPos { get; private set; }
+    public static bool IsInAppDragging => _isDragging && ActivePayload != null;
     public static DateTime LastDragCompletedUtc { get; private set; } = DateTime.MinValue;
+    public static bool WasJustDragging => (DateTime.UtcNow - LastDragCompletedUtc).TotalMilliseconds < 220;
 
-    public static bool WasJustDragging => (DateTime.UtcNow - LastDragCompletedUtc).TotalMilliseconds < 180;
+    public static event EventHandler<(StudioDragPayload Payload, Point WindowPos)>? DragStarted;
+    public static event EventHandler<(StudioDragPayload Payload, Point WindowPos)>? DragMoved;
+    public static event EventHandler<(StudioDragPayload Payload, Point WindowPos, bool Cancelled)>? DragEnded;
 
-    public static event EventHandler<StudioDragPayload?>? ActiveDragChanged;
-
-    public static StudioDragPayload? TryGetPayload(IDataTransfer? transfer)
-    {
-        if (transfer == null) return null;
-        if (transfer.Contains(PayloadFormat))
-            return transfer.TryGetValue(PayloadFormat);
-        return ActivePayload;
-    }
-
-    public static bool HasExternalFiles(IDataTransfer? transfer) =>
-        transfer != null && transfer.Contains(DataFormat.File);
-
-    public static List<string> ExtractLocalPaths(IDataTransfer? transfer)
-    {
-        var result = new List<string>();
-        if (transfer == null) return result;
-        var items = transfer.TryGetFiles();
-        if (items == null) return result;
-
-        foreach (var item in items)
-        {
-            if (item.TryGetLocalPath() is { } localPath && !string.IsNullOrWhiteSpace(localPath))
-                result.Add(localPath);
-        }
-        return result;
-    }
-
-    // XAML Attached Properties: dnd:StudioDragDrop.DragKind, DragId, DragLabel
+    // XAML Attached Properties: dnd:StudioDragDrop.DragKind, DragId, DragLabel, DragPreview
     public static readonly AttachedProperty<StudioDragKind> DragKindProperty =
         AvaloniaProperty.RegisterAttached<Control, StudioDragKind>("DragKind", typeof(StudioDragDrop), StudioDragKind.None);
 
@@ -77,6 +58,9 @@ public static class StudioDragDrop
 
     public static readonly AttachedProperty<string?> DragLabelProperty =
         AvaloniaProperty.RegisterAttached<Control, string?>("DragLabel", typeof(StudioDragDrop));
+
+    public static readonly AttachedProperty<Bitmap?> DragPreviewProperty =
+        AvaloniaProperty.RegisterAttached<Control, Bitmap?>("DragPreview", typeof(StudioDragDrop));
 
     public static void SetDragKind(Control element, StudioDragKind value) => element.SetValue(DragKindProperty, value);
     public static StudioDragKind GetDragKind(Control element) => element.GetValue(DragKindProperty);
@@ -87,15 +71,11 @@ public static class StudioDragDrop
     public static void SetDragLabel(Control element, string? value) => element.SetValue(DragLabelProperty, value);
     public static string? GetDragLabel(Control element) => element.GetValue(DragLabelProperty);
 
-    private sealed class DragTracker
-    {
-        public PointerPressedEventArgs? PressArgs;
-        public Point PressPos;
-        public bool IsDragging;
-        public bool Attached;
-    }
+    public static void SetDragPreview(Control element, Bitmap? value) => element.SetValue(DragPreviewProperty, value);
+    public static Bitmap? GetDragPreview(Control element) => element.GetValue(DragPreviewProperty);
 
-    private static readonly ConditionalWeakTable<Control, DragTracker> Trackers = new();
+    private sealed class AttachMarker { public bool Attached; }
+    private static readonly ConditionalWeakTable<Control, AttachMarker> AttachedControls = new();
 
     static StudioDragDrop()
     {
@@ -108,84 +88,143 @@ public static class StudioDragDrop
 
     private static void EnsureAttached(Control ctrl)
     {
-        var state = Trackers.GetOrCreateValue(ctrl);
-        if (state.Attached) return;
-        state.Attached = true;
+        var marker = AttachedControls.GetOrCreateValue(ctrl);
+        if (marker.Attached) return;
+        marker.Attached = true;
         ctrl.Cursor = new Cursor(StandardCursorType.Hand);
-
-        ctrl.AddHandler(InputElement.PointerPressedEvent, OnDragSourcePressed, RoutingStrategies.Tunnel);
-        ctrl.AddHandler(InputElement.PointerMovedEvent, OnDragSourceMoved, RoutingStrategies.Tunnel);
-        ctrl.AddHandler(InputElement.PointerReleasedEvent, OnDragSourceReleased, RoutingStrategies.Tunnel);
+        ctrl.AddHandler(InputElement.PointerPressedEvent, OnSourcePointerPressed, RoutingStrategies.Tunnel);
     }
 
-    private static void OnDragSourcePressed(object? sender, PointerPressedEventArgs e)
+    private static void OnSourcePointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (sender is not Control ctrl) return;
         if (!e.GetCurrentPoint(ctrl).Properties.IsLeftButtonPressed) return;
-        var state = Trackers.GetOrCreateValue(ctrl);
-        state.PressArgs = e;
-        state.PressPos = e.GetPosition(ctrl);
-        state.IsDragging = false;
+        var top = TopLevel.GetTopLevel(ctrl);
+        if (top == null) return;
+
+        _pendingSource = ctrl;
+        _pressWindowPos = e.GetPosition(top);
+        _isDragging = false;
     }
 
-    private static async void OnDragSourceMoved(object? sender, PointerEventArgs e)
+    /// <summary>
+    /// Called from MainWindow Tunnel PointerMoved to drive smooth 60fps in-window drag & drop.
+    /// Returns true if an in-app drag is active and handled the pointer event.
+    /// </summary>
+    public static bool HandleWindowPointerMoved(Window window, PointerEventArgs e)
     {
-        if (sender is not Control ctrl) return;
-        if (!Trackers.TryGetValue(ctrl, out var state)) return;
-        if (state.PressArgs == null || state.IsDragging) return;
+        var winPos = e.GetPosition(window);
+        CurrentWindowPos = winPos;
 
-        if (!e.GetCurrentPoint(ctrl).Properties.IsLeftButtonPressed)
+        if (_isDragging && ActivePayload != null)
         {
-            state.PressArgs = null;
-            return;
+            if (!e.GetCurrentPoint(window).Properties.IsLeftButtonPressed)
+            {
+                FinishDrag(winPos, cancelled: false);
+                return true;
+            }
+            DragMoved?.Invoke(null, (ActivePayload, winPos));
+            return true;
         }
 
-        var pos = e.GetPosition(ctrl);
-        double dx = pos.X - state.PressPos.X;
-        double dy = pos.Y - state.PressPos.Y;
-        if (dx * dx + dy * dy < 36.0) return; // 6px threshold preserves normal clicks
-
-        var kind = GetDragKind(ctrl);
-        string? id = GetDragId(ctrl);
-        if (kind == StudioDragKind.None || string.IsNullOrWhiteSpace(id))
+        if (_pendingSource != null)
         {
-            state.PressArgs = null;
-            return;
+            if (!e.GetCurrentPoint(window).Properties.IsLeftButtonPressed)
+            {
+                _pendingSource = null;
+                return false;
+            }
+
+            double dx = winPos.X - _pressWindowPos.X;
+            double dy = winPos.Y - _pressWindowPos.Y;
+            if (dx * dx + dy * dy < 25.0) return false; // 5px drag threshold preserves single clicks
+
+            var src = _pendingSource;
+            _pendingSource = null;
+
+            var kind = GetDragKind(src);
+            string? id = GetDragId(src);
+            if (kind == StudioDragKind.None || string.IsNullOrWhiteSpace(id)) return false;
+
+            string label = GetDragLabel(src) ?? id;
+            Bitmap? preview = GetDragPreview(src);
+            double dur = kind == StudioDragKind.TextPreset ? 3.5 : 5.0;
+
+            // Break any Button capture so releasing after drag never triggers Button.Command
+            e.Pointer.Capture(null);
+
+            ActivePayload = new StudioDragPayload(kind, id, label, dur, preview);
+            _isDragging = true;
+            DragStarted?.Invoke(null, (ActivePayload, winPos));
+            DragMoved?.Invoke(null, (ActivePayload, winPos));
+            return true;
         }
 
-        string label = GetDragLabel(ctrl) ?? id;
-        double defaultDur = kind == StudioDragKind.TextPreset ? 3.5 : 5.0;
-        var payload = new StudioDragPayload(kind, id, label, defaultDur);
-        var pressArgs = state.PressArgs;
-
-        state.IsDragging = true;
-        state.PressArgs = null;
-        ActivePayload = payload;
-        ActiveDragChanged?.Invoke(null, payload);
-
-        try
-        {
-            var transfer = new DataTransfer();
-            transfer.Add(DataTransferItem.Create(PayloadFormat, payload));
-            transfer.Add(DataTransferItem.CreateText($"{kind}:{id}"));
-            await DragDrop.DoDragDropAsync(pressArgs, transfer, DragDropEffects.Copy | DragDropEffects.Move);
-        }
-        catch
-        {
-            // Swallow platform cancellation exceptions cleanly
-        }
-        finally
-        {
-            state.IsDragging = false;
-            ActivePayload = null;
-            LastDragCompletedUtc = DateTime.UtcNow;
-            ActiveDragChanged?.Invoke(null, null);
-        }
+        return false;
     }
 
-    private static void OnDragSourceReleased(object? sender, PointerReleasedEventArgs e)
+    public static bool HandleWindowPointerReleased(Window window, PointerReleasedEventArgs e)
     {
-        if (sender is Control ctrl && Trackers.TryGetValue(ctrl, out var state))
-            state.PressArgs = null;
+        _pendingSource = null;
+        if (!_isDragging || ActivePayload == null) return false;
+
+        var winPos = e.GetPosition(window);
+        FinishDrag(winPos, cancelled: false);
+        return true;
     }
+
+    public static bool CancelIfDragging()
+    {
+        _pendingSource = null;
+        if (!_isDragging || ActivePayload == null) return false;
+        FinishDrag(CurrentWindowPos, cancelled: true);
+        return true;
+    }
+
+    private static void FinishDrag(Point winPos, bool cancelled)
+    {
+        var payload = ActivePayload;
+        _isDragging = false;
+        ActivePayload = null;
+        LastDragCompletedUtc = DateTime.UtcNow;
+        if (payload != null)
+            DragEnded?.Invoke(null, (payload, winPos, cancelled));
+    }
+
+    public static bool HasExternalFiles(IDataTransfer? transfer)
+    {
+        if (transfer == null) return false;
+        if (transfer.Contains(DataFormat.File)) return true;
+        if (transfer.TryGetFiles()?.Any() == true) return true;
+        return false;
+    }
+
+    public static List<string> ExtractLocalPaths(IDataTransfer? transfer)
+    {
+        var result = new List<string>();
+        if (transfer == null) return result;
+        var items = transfer.TryGetFiles();
+        if (items != null)
+        {
+            foreach (var item in items)
+            {
+                if (item.TryGetLocalPath() is { } localPath && !string.IsNullOrWhiteSpace(localPath))
+                    result.Add(localPath);
+            }
+        }
+        return result;
+    }
+
+    public static string GetKindBadge(StudioDragKind kind) => kind switch
+    {
+        StudioDragKind.Media => "MÉDIA",
+        StudioDragKind.TextPreset => "TITRE",
+        StudioDragKind.Transition => "TRANSITION",
+        StudioDragKind.Lut => "FILTRE LUT",
+        StudioDragKind.Effect => "EFFET GPU",
+        StudioDragKind.Motion => "ANIMATION",
+        StudioDragKind.PhotoFilter => "FILTRE PHOTO",
+        StudioDragKind.PhotoLayer => "CALQUE",
+        _ => "ÉLÉMENT"
+    };
 }

@@ -11,7 +11,7 @@ namespace OpenCraft.Installer;
 internal static class Program
 {
     public const string AppDisplayName = "OpenCraft Studio";
-    public const string AppVersion = "4.0.0";
+    public const string AppVersion = "7.0.0";
     public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCraftStudio";
 
     [STAThread]
@@ -93,9 +93,9 @@ internal static class Program
         catch { return null; }
     }
 
-    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<string>? progress = null, string? configDirOverride = null)
+    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<(int Percent, string Message)>? progress = null, string? configDirOverride = null)
     {
-        progress?.Report("Préparation des dossiers...");
+        progress?.Report((4, "Préparation des dossiers studio..."));
         Directory.CreateDirectory(installDir);
         Directory.CreateDirectory(draftsDir);
 
@@ -108,10 +108,9 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(presetsAppDir, "HardwareProfiles"));
         Directory.CreateDirectory(Path.Combine(presetsAppDir, "Export"));
 
-        progress?.Report("Extraction des fichiers OpenCraft Studio...");
-        ExtractEmbeddedPayload(installDir);
+        progress?.Report((8, "Extraction d'OpenCraft Studio et des bibliothèques GPU..."));
+        ExtractEmbeddedPayload(installDir, progress);
 
-        // Copy Setup executable as Uninstall.exe inside installDir
         string currentExe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "";
         string uninstallExe = Path.Combine(installDir, "Uninstall.exe");
         if (!string.IsNullOrWhiteSpace(currentExe) && File.Exists(currentExe) &&
@@ -120,8 +119,7 @@ internal static class Program
             File.Copy(currentExe, uninstallExe, overwrite: true);
         }
 
-        // Hydrate user workspace & Presets folder via installed opencraft-cli.exe
-        progress?.Report("Configuration du dossier Drafts et des Presets...");
+        progress?.Report((84, "Initialisation du dossier Drafts, 12 polices OFL & 12 LUTs .cube..."));
         string cliExe = Path.Combine(installDir, "opencraft-cli.exe");
         if (File.Exists(cliExe))
         {
@@ -142,14 +140,13 @@ internal static class Program
             WriteMinimalWorkspaceConfig(draftsDir);
         }
 
-        // Calculate installed size in KB
         long totalBytes = Directory.EnumerateFiles(installDir, "*", SearchOption.AllDirectories)
             .Sum(f => new FileInfo(f).Length);
         int estimatedKb = (int)Math.Max(1024, totalBytes / 1024);
 
         string mainExe = Path.Combine(installDir, "OpenCraftStudio.exe");
 
-        progress?.Report("Enregistrement dans Windows Paramètres > Applications...");
+        progress?.Report((92, "Enregistrement dans Paramètres Windows > Applications & .ocproj..."));
         using (var key = Registry.CurrentUser.CreateSubKey(UninstallRegKey))
         {
             key.SetValue("DisplayName", AppDisplayName);
@@ -165,7 +162,6 @@ internal static class Program
             key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
         }
 
-        // Register .ocproj project file association
         using (var extKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.ocproj"))
         {
             extKey.SetValue("", "OpenCraft.Project");
@@ -181,7 +177,7 @@ internal static class Program
 
         if (createShortcuts && File.Exists(mainExe))
         {
-            progress?.Report("Création des raccourcis...");
+            progress?.Report((96, "Création des raccourcis Bureau & Menu Démarrer..."));
             string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
             string startMenuDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppDisplayName);
             Directory.CreateDirectory(startMenuDir);
@@ -190,7 +186,7 @@ internal static class Program
             CreateShortcut(Path.Combine(startMenuDir, $"Désinstaller {AppDisplayName}.lnk"), uninstallExe, installDir, "--uninstall", "Désinstaller OpenCraft Studio");
         }
 
-        progress?.Report("Installation terminée !");
+        progress?.Report((100, "Installation terminée avec succès !"));
     }
 
     public static void PerformUninstall(string installDir)
@@ -240,7 +236,7 @@ internal static class Program
         }
     }
 
-    private static void ExtractEmbeddedPayload(string installDir)
+    private static void ExtractEmbeddedPayload(string installDir, IProgress<(int Percent, string Message)>? progress)
     {
         var asm = Assembly.GetExecutingAssembly();
         using Stream? stream = asm.GetManifestResourceStream("OpenCraftPayload.zip");
@@ -248,7 +244,40 @@ internal static class Program
             throw new InvalidOperationException("Archive d'installation OpenCraftPayload.zip absente de l'exécutable.");
 
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-        archive.ExtractToDirectory(installDir, overwriteFiles: true);
+        int total = Math.Max(1, archive.Entries.Count);
+        int done = 0;
+        string fullInstall = Path.GetFullPath(installDir);
+
+        foreach (var entry in archive.Entries)
+        {
+            string dest = Path.GetFullPath(Path.Combine(fullInstall, entry.FullName));
+            if (!dest.StartsWith(fullInstall, StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (string.IsNullOrEmpty(entry.Name))
+            {
+                Directory.CreateDirectory(dest);
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                entry.ExtractToFile(dest, overwrite: true);
+            }
+            done++;
+            int pct = 8 + (int)((done / (double)total) * 72.0);
+            if (done % 2 == 0 || done == total)
+                progress?.Report((pct, $"Extraction : {entry.Name} ({done}/{total})"));
+        }
+    }
+
+    public static Image? LoadEmbeddedLogo()
+    {
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            using var s = asm.GetManifestResourceStream("AppIcon.png");
+            return s != null ? Image.FromStream(s) : null;
+        }
+        catch { return null; }
     }
 
     private static void WriteMinimalWorkspaceConfig(string draftsDir)
