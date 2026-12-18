@@ -1,0 +1,140 @@
+name: Build macOS DMG (Logi Pro)
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Architecture macOS à compiler'
+        required: true
+        default: 'osx-arm64'
+        type: choice
+        options:
+          - osx-arm64
+          - osx-x64
+          - both
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-dmg:
+    name: Build ${{ matrix.rid }} DMG
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: osx-arm64
+            label: AppleSilicon
+          - rid: osx-x64
+            label: Intel
+
+    steps:
+      - name: Skip unselected architecture
+        id: check
+        run: |
+          SELECTED="${{ github.event.inputs.arch || 'both' }}"
+          if [[ "$SELECTED" == "both" || "$SELECTED" == "${{ matrix.rid }}" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        if: steps.check.outputs.run == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish Logi Pro Desktop & CLI (${{ matrix.rid }})
+        if: steps.check.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          RID="${{ matrix.rid }}"
+          APP="build_mac/Logi Pro.app"
+          MACOS="$APP/Contents/MacOS"
+          RES="$APP/Contents/Resources"
+          mkdir -p "$MACOS" "$RES" build_cli
+
+          dotnet publish src/OpenCraft.Desktop/OpenCraft.Desktop.csproj \
+            -c Release -r "$RID" --self-contained true \
+            -o "$MACOS"
+
+          dotnet publish src/OpenCraft.Cli/OpenCraft.Cli.csproj \
+            -c Release -r "$RID" --self-contained true \
+            -p:PublishSingleFile=true \
+            -o build_cli
+
+          cp build_cli/opencraft-cli "$MACOS/opencraft-cli"
+          chmod +x "$MACOS/OpenCraftStudio" "$MACOS/opencraft-cli"
+          find "$APP" -name '*.pdb' -delete
+
+          cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
+
+          # Generate full Presets bundle (LUTs, TextTemplates, Fonts, HardwareProfiles, AI)
+          TMP_WORK="$(mktemp -d)"
+          if [[ "$RID" == "osx-arm64" || "$(uname -m)" == "x86_64" ]]; then
+            "$MACOS/opencraft-cli" init-workspace \
+              --presets-dir "$MACOS/Presets" \
+              --drafts-dir "$TMP_WORK/Drafts" \
+              --config-dir "$TMP_WORK/Config" || true
+          fi
+          rm -rf "$TMP_WORK"
+
+          # Mirror Assets/Previews and Presets into Contents/Resources for bundle lookups
+          if [[ -d "$MACOS/Assets/Previews" ]]; then
+            mkdir -p "$RES/Assets/Previews"
+            cp -R "$MACOS/Assets/Previews/"* "$RES/Assets/Previews/"
+          fi
+          if [[ -d "$MACOS/Presets" ]]; then
+            mkdir -p "$RES/Presets"
+            cp -R "$MACOS/Presets/"* "$RES/Presets/"
+          fi
+
+      - name: Ad-hoc sign app bundle (prevents Killed:9 on Apple Silicon)
+        if: steps.check.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build_mac/Logi Pro.app"
+          xattr -cr "$APP"
+          codesign --force --deep --sign - --timestamp=none "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+      - name: Create drag-and-drop DMG installer
+        if: steps.check.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG_STAGE="dmg_stage"
+          DMG_OUT="LogiPro-v9-${{ matrix.label }}.dmg"
+          rm -rf "$DMG_STAGE" "$DMG_OUT"
+          mkdir -p "$DMG_STAGE"
+
+          cp -R "build_mac/Logi Pro.app" "$DMG_STAGE/Logi Pro.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+
+          hdiutil create \
+            -volname "Logi Pro" \
+            -srcfolder "$DMG_STAGE" \
+            -ov \
+            -format UDZO \
+            "$DMG_OUT"
+
+          ls -lh "$DMG_OUT"
+
+      - name: Upload DMG artifact
+        if: steps.check.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LogiPro-v9-${{ matrix.label }}-DMG
+          path: LogiPro-v9-${{ matrix.label }}.dmg
+          if-no-files-found: error
