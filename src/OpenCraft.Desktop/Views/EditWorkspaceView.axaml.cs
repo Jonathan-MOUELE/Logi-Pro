@@ -74,6 +74,42 @@ public partial class EditWorkspaceView : UserControl
         ViewportControl.ResetView();
     }
 
+    private void OnMediaCardDoubleTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (DataContext is StudioViewModel vm && sender is Control { Tag: string assetId })
+        {
+            vm.PreviewMediaAsset(assetId);
+            e.Handled = true;
+        }
+    }
+
+    private void OnLayoutPresetClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string preset }) return;
+        if (DataContext is StudioViewModel vm)
+            vm.SelectEditLayoutCommand.Execute(preset);
+
+        switch (preset)
+        {
+            case "Media":
+                EditTopGrid.ColumnDefinitions = ColumnDefinitions.Parse("560,5,*,5,248");
+                EditOuterGrid.RowDefinitions = RowDefinitions.Parse("*,5,246");
+                break;
+            case "Attributes":
+                EditTopGrid.ColumnDefinitions = ColumnDefinitions.Parse("310,5,*,5,420");
+                EditOuterGrid.RowDefinitions = RowDefinitions.Parse("*,5,246");
+                break;
+            case "Vertical":
+                EditTopGrid.ColumnDefinitions = ColumnDefinitions.Parse("390,5,*,5,310");
+                EditOuterGrid.RowDefinitions = RowDefinitions.Parse("*,5,212");
+                break;
+            default:
+                EditTopGrid.ColumnDefinitions = ColumnDefinitions.Parse("432,5,*,5,302");
+                EditOuterGrid.RowDefinitions = RowDefinitions.Parse("*,5,268");
+                break;
+        }
+    }
+
     private async void OnImportMediaFilesClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;

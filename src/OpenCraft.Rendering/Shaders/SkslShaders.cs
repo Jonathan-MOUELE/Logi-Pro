@@ -33,6 +33,7 @@ public static class SkslShaders
     public const string DirectionalMotionBlurKey = "fx_motion_blur_v1";
     public const string MirrorSymmetryKey = "fx_mirror_symmetry_v1";
     public const string SplitToningProKey = "fx_split_toning_v1";
+    public const string ProLookFinishingKey = "pro_look_finishing_v1";
     public const string TransitionKey = "transition_v1";
 
     public static SKRuntimeEffect GetEffect(string key)
@@ -64,6 +65,7 @@ public static class SkslShaders
                 DirectionalMotionBlurKey => DirectionalMotionBlurSksl,
                 MirrorSymmetryKey => MirrorSymmetrySksl,
                 SplitToningProKey => SplitToningProSksl,
+                ProLookFinishingKey => ProLookFinishingSksl,
                 TransitionKey => TransitionSksl,
                 _ => throw new ArgumentException($"Unknown SkSL shader key: {k}", nameof(key))
             };
@@ -100,6 +102,7 @@ public static class SkslShaders
         DirectionalMotionBlurKey,
         MirrorSymmetryKey,
         SplitToningProKey,
+        ProLookFinishingKey,
         TransitionKey
     ];
 
@@ -879,6 +882,149 @@ half4 main(float2 coord) {
     float3 tone = mix(sh, hi, smoothstep(0.2, 0.8, l));
     float3 res = mix(float3(c.rgb), float3(c.rgb) * (0.55 + tone * 0.9), clamp(u_strength, 0.0, 1.0));
     return half4(half3(clamp(res, 0.0, 1.0)), c.a);
+}
+";
+
+    public const string ProLookFinishingSksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_time;
+
+// Grain Editor (size, roughness, shadows/mids/highlights response, chroma vs mono)
+uniform float u_grainAmount;
+uniform float u_grainSize;
+uniform float u_grainRough;
+uniform float3 u_grainWeights;
+uniform float u_grainChroma;
+
+// Optics & Finishing
+uniform float u_halationAmt;
+uniform float u_halationThresh;
+uniform float3 u_halationTint;
+uniform float u_bloomAmt;
+uniform float u_bloomThresh;
+uniform float u_chromaAb;
+uniform float u_clarity;
+uniform float u_dehaze;
+uniform float u_blackFade;
+
+// Vignette (color + roundness)
+uniform float u_vigAmt;
+uniform float u_vigFeather;
+uniform float u_vigRound;
+uniform float3 u_vigColor;
+
+// Split Toning (color wheel shadows + highlights + balance)
+uniform float3 u_splitShadowCol;
+uniform float3 u_splitHighCol;
+uniform float u_splitShadowStr;
+uniform float u_splitHighStr;
+uniform float u_splitBal;
+
+// 3x3 Channel Mixer
+uniform float3 u_chR;
+uniform float3 u_chG;
+uniform float3 u_chB;
+
+float hash12(float2 p) {
+    float3 p3 = fract(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float2 centerOffset = uv - float2(0.5);
+
+    // 1. Chromatic Aberration
+    half4 src = u_image.eval(coord);
+    float3 col = float3(src.rgb);
+    if (u_chromaAb > 0.001) {
+        float2 shift = centerOffset * u_chromaAb * 10.0;
+        float r = u_image.eval(clamp(coord + shift, float2(0.0), res)).r;
+        float b = u_image.eval(clamp(coord - shift, float2(0.0), res)).b;
+        col = float3(r, col.g, b);
+    }
+
+    // 2. Local 5-tap blur sample (reused for Clarity, Halation & Bloom — GPU efficient!)
+    if (abs(u_clarity) > 0.001 || u_halationAmt > 0.001 || u_bloomAmt > 0.001) {
+        float rPx = max(2.0, min(res.x, res.y) * 0.006);
+        float3 b1 = float3(u_image.eval(clamp(coord + float2(rPx, 0.0), float2(0.0), res)).rgb);
+        float3 b2 = float3(u_image.eval(clamp(coord - float2(rPx, 0.0), float2(0.0), res)).rgb);
+        float3 b3 = float3(u_image.eval(clamp(coord + float2(0.0, rPx), float2(0.0), res)).rgb);
+        float3 b4 = float3(u_image.eval(clamp(coord - float2(0.0, rPx), float2(0.0), res)).rgb);
+        float3 localBlur = (b1 + b2 + b3 + b4) * 0.25;
+
+        if (abs(u_clarity) > 0.001) {
+            float luma = dot(col, float3(0.2126, 0.7152, 0.0722));
+            float midWeight = 4.0 * luma * (1.0 - luma);
+            col += (col - localBlur) * u_clarity * 0.85 * midWeight;
+        }
+        if (u_halationAmt > 0.001) {
+            float bl = dot(localBlur, float3(0.2126, 0.7152, 0.0722));
+            float mask = smoothstep(u_halationThresh, min(0.999, u_halationThresh + 0.22), bl);
+            col += u_halationTint * mask * u_halationAmt * 0.55;
+        }
+        if (u_bloomAmt > 0.001) {
+            float bl = dot(localBlur, float3(0.2126, 0.7152, 0.0722));
+            float mask = smoothstep(u_bloomThresh, min(0.999, u_bloomThresh + 0.24), bl);
+            col += localBlur * mask * u_bloomAmt * 0.65;
+        }
+    }
+
+    // 3. Dehaze (dark-channel atmospheric clarity)
+    if (abs(u_dehaze) > 0.001) {
+        float minC = min(col.r, min(col.g, col.b));
+        col = (col - minC * u_dehaze * 0.32) / max(0.35, 1.0 - u_dehaze * 0.32);
+    }
+
+    // 4. 3x3 Channel Mixer
+    col = float3(dot(col, u_chR), dot(col, u_chG), dot(col, u_chB));
+    col = clamp(col, 0.0, 1.0);
+
+    // 5. Split Toning (Shadows & Highlights Color Wheel)
+    if (u_splitShadowStr > 0.001 || u_splitHighStr > 0.001) {
+        float l = dot(col, float3(0.2126, 0.7152, 0.0722));
+        float pivot = clamp(0.5 + u_splitBal * 0.35, 0.1, 0.9);
+        float shMask = 1.0 - smoothstep(0.0, pivot, l);
+        float hiMask = smoothstep(pivot, 1.0, l);
+        col = mix(col, mix(col, u_splitShadowCol, 0.55), shMask * u_splitShadowStr);
+        col = mix(col, mix(col, u_splitHighCol, 0.55), hiMask * u_splitHighStr);
+    }
+
+    // 6. Black Fade / Film Matte Lift
+    if (u_blackFade > 0.001) {
+        col = col * (1.0 - u_blackFade) + float3(u_blackFade);
+    }
+
+    // 7. Advanced Film Grain (Size, Roughness, Shadow/Mid/Highlight Response, Chroma/Mono)
+    if (u_grainAmount > 0.001) {
+        float cell = max(0.5, u_grainSize);
+        float2 gCoord = floor(coord / cell) + float2(u_time * 17.3, u_time * 31.7);
+        float n1 = hash12(gCoord) - 0.5;
+        float n2 = hash12(gCoord * 1.73 + float2(11.4, 7.2)) - 0.5;
+        float monoN = mix((n1 + n2) * 0.7, n1 * 1.25, u_grainRough);
+        float3 chromaN = float3(hash12(gCoord + float2(1.0, 0.0)) - 0.5, monoN, hash12(gCoord + float2(0.0, 3.0)) - 0.5);
+        float3 grain = mix(float3(monoN), chromaN, u_grainChroma);
+
+        float l = dot(col, float3(0.2126, 0.7152, 0.0722));
+        float shW = (1.0 - smoothstep(0.0, 0.45, l)) * u_grainWeights.x;
+        float mdW = (4.0 * l * (1.0 - l)) * u_grainWeights.y;
+        float hiW = smoothstep(0.55, 1.0, l) * u_grainWeights.z;
+        float toneResp = clamp(shW + mdW + hiW, 0.15, 2.0);
+        col += grain * u_grainAmount * 0.24 * toneResp;
+    }
+
+    // 8. Colored Vignette (Roundness + Custom Color)
+    if (u_vigAmt > 0.001) {
+        float2 d = centerOffset * float2(mix(1.0, res.x / max(1.0, res.y), u_vigRound), 1.0);
+        float dist = length(d) * 1.414;
+        float edge = smoothstep(max(0.1, 1.0 - u_vigFeather), 1.15, dist);
+        col = mix(col, u_vigColor, clamp(edge * u_vigAmt, 0.0, 1.0));
+    }
+
+    return half4(half3(clamp(col, 0.0, 1.0)), src.a);
 }
 ";
 }

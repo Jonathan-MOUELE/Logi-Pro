@@ -95,6 +95,9 @@ public sealed class SkiaViewportControl : Control
     public static readonly StyledProperty<float> TransformScaleYProperty =
         AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformScaleY), 1f);
 
+    public static readonly StyledProperty<float> TransformRotationDegProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformRotationDeg), 0f);
+
     public static readonly StyledProperty<int> ProjectWidthProperty =
         AvaloniaProperty.Register<SkiaViewportControl, int>(nameof(ProjectWidth), 1920);
 
@@ -164,6 +167,12 @@ public sealed class SkiaViewportControl : Control
         set => SetValue(TransformScaleYProperty, value);
     }
 
+    public float TransformRotationDeg
+    {
+        get => GetValue(TransformRotationDegProperty);
+        set => SetValue(TransformRotationDegProperty, value);
+    }
+
     public int ProjectWidth
     {
         get => GetValue(ProjectWidthProperty);
@@ -186,6 +195,7 @@ public sealed class SkiaViewportControl : Control
     public event EventHandler<ViewportStrokeEventArgs>? StrokeCompleted;
     public event EventHandler<ViewportCropEventArgs>? CropCompleted;
     public event EventHandler<ViewportTransformEventArgs>? TransformChanged;
+    public event EventHandler<(float ImageX, float ImageY)>? CanvasClicked;
     public event EventHandler<StudioDragPayload>? AssetDropped;
     public event EventHandler<IReadOnlyList<string>>? ExternalFilesDropped;
 
@@ -200,6 +210,7 @@ public sealed class SkiaViewportControl : Control
             TransformPosYProperty,
             TransformScaleXProperty,
             TransformScaleYProperty,
+            TransformRotationDegProperty,
             ViewportZoomProperty);
     }
 
@@ -368,6 +379,9 @@ public sealed class SkiaViewportControl : Control
 
         if (EnableTransformOverlay && !EnablePhotoInteraction && pt.Properties.IsLeftButtonPressed && _lastDrawRect.Width > 20)
         {
+            var imgPt = ScreenToImage(pos);
+            CanvasClicked?.Invoke(this, (imgPt.X, imgPt.Y));
+
             var handle = HitTestTransformHandle(pos);
             if (handle != TransformHandle.None)
             {
@@ -567,7 +581,7 @@ public sealed class SkiaViewportControl : Control
         var bounds = new Rect(0, 0, Bounds.Width, Bounds.Height);
         if (imgW > 0 && imgH > 0 && bounds.Width > 2 && bounds.Height > 2)
         {
-            float pad = 10f;
+            float pad = 22f;
             float availW = Math.Max(1f, (float)bounds.Width - pad * 2f);
             float availH = Math.Max(1f, (float)bounds.Height - pad * 2f);
             float baseScale = Math.Min(availW / imgW, availH / imgH);
@@ -596,6 +610,7 @@ public sealed class SkiaViewportControl : Control
                 Math.Abs(_cropEnd.X - _cropStart.X),
                 Math.Abs(_cropEnd.Y - _cropStart.Y)) : null,
             gizmo,
+            TransformRotationDeg,
             _dropOverlayLabel));
     }
 
@@ -608,6 +623,7 @@ public sealed class SkiaViewportControl : Control
         List<(float X, float Y)>? liveStroke,
         SKRect? liveCrop,
         SKRect? transformGizmo,
+        float transformRotationDeg,
         string? dropOverlayLabel) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
@@ -711,39 +727,45 @@ public sealed class SkiaViewportControl : Control
                             drawRect.Height * 0.80f), safePaint);
                     }
 
-                    // On-canvas interactive Transform Gizmo (CapCut / Premiere style)
+                    // On-canvas interactive Transform Gizmo (rotated & clamped so handles never clip)
                     if (transformGizmo is { Width: > 10, Height: > 10 } gz)
                     {
+                        var accent = Services.StudioThemeService.CurrentSkAccent;
+                        canvas.Save();
+                        if (MathF.Abs(transformRotationDeg) > 0.05f)
+                            canvas.RotateDegrees(transformRotationDeg, gz.MidX, gz.MidY);
+
                         using var boxStroke = new SKPaint
                         {
-                            Color = new SKColor(0, 216, 236, 215),
+                            Color = accent.WithAlpha(225),
                             Style = SKPaintStyle.Stroke,
-                            StrokeWidth = 1.5f,
+                            StrokeWidth = 1.6f,
                             IsAntialias = true
                         };
                         canvas.DrawRect(gz, boxStroke);
 
                         // Center crosshair anchor
-                        using var anchorPaint = new SKPaint { Color = new SKColor(0, 216, 236, 175), StrokeWidth = 1.2f, IsAntialias = true };
-                        canvas.DrawLine(gz.MidX - 6, gz.MidY, gz.MidX + 6, gz.MidY, anchorPaint);
-                        canvas.DrawLine(gz.MidX, gz.MidY - 6, gz.MidX, gz.MidY + 6, anchorPaint);
+                        using var anchorPaint = new SKPaint { Color = accent.WithAlpha(190), StrokeWidth = 1.3f, IsAntialias = true };
+                        canvas.DrawLine(gz.MidX - 7, gz.MidY, gz.MidX + 7, gz.MidY, anchorPaint);
+                        canvas.DrawLine(gz.MidX, gz.MidY - 7, gz.MidX, gz.MidY + 7, anchorPaint);
 
-                        // 4 corner resize handles
+                        // 4 corner resize handles (clamped slightly inside viewport bounds when scaled large)
                         using var handleFill = new SKPaint { Color = SKColors.White, IsAntialias = true };
-                        using var handleBorder = new SKPaint { Color = new SKColor(0, 198, 215), Style = SKPaintStyle.Stroke, StrokeWidth = 1.8f, IsAntialias = true };
+                        using var handleBorder = new SKPaint { Color = accent, Style = SKPaintStyle.Stroke, StrokeWidth = 2f, IsAntialias = true };
                         SKPoint[] corners =
                         [
-                            new(gz.Left, gz.Top),
-                            new(gz.Right, gz.Top),
-                            new(gz.Left, gz.Bottom),
-                            new(gz.Right, gz.Bottom)
+                            new(Math.Clamp(gz.Left, 8f, (float)bounds.Width - 8f), Math.Clamp(gz.Top, 8f, (float)bounds.Height - 8f)),
+                            new(Math.Clamp(gz.Right, 8f, (float)bounds.Width - 8f), Math.Clamp(gz.Top, 8f, (float)bounds.Height - 8f)),
+                            new(Math.Clamp(gz.Left, 8f, (float)bounds.Width - 8f), Math.Clamp(gz.Bottom, 8f, (float)bounds.Height - 8f)),
+                            new(Math.Clamp(gz.Right, 8f, (float)bounds.Width - 8f), Math.Clamp(gz.Bottom, 8f, (float)bounds.Height - 8f))
                         ];
                         foreach (var c in corners)
                         {
-                            var hr = SKRect.Create(c.X - 5, c.Y - 5, 10, 10);
-                            canvas.DrawRoundRect(hr, 2.5f, 2.5f, handleFill);
-                            canvas.DrawRoundRect(hr, 2.5f, 2.5f, handleBorder);
+                            var hr = SKRect.Create(c.X - 5.5f, c.Y - 5.5f, 11, 11);
+                            canvas.DrawRoundRect(hr, 3f, 3f, handleFill);
+                            canvas.DrawRoundRect(hr, 3f, 3f, handleBorder);
                         }
+                        canvas.Restore();
                     }
 
                     using var border = new SKPaint

@@ -12,8 +12,8 @@
           <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="4,8,0,22">
             <Image Source="avares://OpenCraftStudio/Assets/AppIcon.png" Width="30" Height="30"/>
             <StackPanel VerticalAlignment="Center" Spacing="1">
-              <TextBlock Text="OpenCraft" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
-              <TextBlock Text="STUDIO SUITE v8" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentLightBrush}" LetterSpacing="1.0"/>
+              <TextBlock Text="Logi Pro" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
+              <TextBlock Text="SUITE STUDIO v9" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentLightBrush}" LetterSpacing="1.0"/>
             </StackPanel>
           </StackPanel>
 
@@ -43,7 +43,21 @@
                     Command="{Binding EnterStudioFromHubCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Color}">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <ctrl:LucideIcon Icon="palette" Size="16"/>
-                <TextBlock Text="Couleur &amp; Scopes"/>
+                <TextBlock Text="Couleur &amp; Grain Pro"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,9"
+                    Command="{Binding EnterStudioFromHubCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Audio}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <ctrl:LucideIcon Icon="audio-waveform" Size="16"/>
+                <TextBlock Text="Éditeur Audio"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,9"
+                    Command="{Binding EnterStudioFromHubCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Composer}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <ctrl:LucideIcon Icon="music" Size="16" Brush="{DynamicResource AccentLightBrush}"/>
+                <TextBlock Text="Compositeur Cubes"/>
               </StackPanel>
             </Button>
             <Button Classes="tool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,9"

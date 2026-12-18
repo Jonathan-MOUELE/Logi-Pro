@@ -217,7 +217,7 @@ public class WorkspaceAndInterchangeTests
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
         string guideJson = await http.GetStringAsync($"http://127.0.0.1:{httpPort}/api/guide");
-        Assert.Contains("Guide Studio OpenCraft V8", guideJson);
+        Assert.Contains("Guide Studio Logi Pro V9", guideJson);
 
         deck.RequirePinOnLoopback = true;
         using var unauth = await http.GetAsync($"http://127.0.0.1:{httpPort}/api/status");

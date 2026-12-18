@@ -1,9 +1,188 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:audio="clr-namespace:OpenCraft.Core.Audio;assembly=OpenCraft.Core"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
              x:Class="OpenCraft.Desktop.Views.AudioWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Border Classes="panel" Margin="6">
-    <TextBlock Text="Audio (en construction)" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B"/>
-  </Border>
+  <Grid RowDefinitions="Auto,*" Margin="6">
+    <!-- Top Audio Studio Toolbar -->
+    <Border Grid.Row="0" Classes="panel" Padding="10,7" Margin="0,0,0,6">
+      <WrapPanel VerticalAlignment="Center">
+        <Button Classes="primary" Margin="0,0,6,2" Click="OnImportAudioFileClick">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctrl:LucideIcon Icon="folder" Size="13" Brush="{DynamicResource AccentOnBrush}"/>
+            <TextBlock Text="Importer Audio (WAV/MP3)"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="studio" Margin="0,0,6,2" Command="{Binding LoadSelectedTimelineAudioIntoEditorCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="film" Size="13"/>
+            <TextBlock Text="Charger clip Timeline"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="primary" Margin="0,0,6,2" Command="{Binding ToggleAudioEditorPlayCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="play" Size="13" Brush="{DynamicResource AccentOnBrush}"/>
+            <TextBlock Text="Lecture / Stop"/>
+          </StackPanel>
+        </Button>
+        <Border Width="1" Height="22" Background="#262C3E" Margin="4,0,10,2"/>
+        <Button Classes="studio" Margin="0,0,4,2" Content="Normaliser" Command="{Binding AudioEditActionCommand}" CommandParameter="normalize"/>
+        <Button Classes="studio" Margin="0,0,4,2" Content="Découper" Command="{Binding AudioEditActionCommand}" CommandParameter="trim"/>
+        <Button Classes="studio" Margin="0,0,4,2" Content="Couper" Command="{Binding AudioEditActionCommand}" CommandParameter="cut"/>
+        <Button Classes="studio" Margin="0,0,4,2" Content="Silence" Command="{Binding AudioEditActionCommand}" CommandParameter="silence"/>
+        <Button Classes="studio" Margin="0,0,4,2" Content="Inverser" Command="{Binding AudioEditActionCommand}" CommandParameter="reverse"/>
+        <Button Classes="studio" Margin="0,0,8,2" Content="Anti-Bruit" Command="{Binding AudioEditActionCommand}" CommandParameter="denoise"/>
+        <Button Classes="studio" Margin="0,0,4,2" Command="{Binding SendAudioEditorToTimelineCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="plus" Size="13" Brush="{DynamicResource AccentLightBrush}"/>
+            <TextBlock Text="Appliquer à la Timeline"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="studio" Margin="0,0,0,2" Click="OnExportAudioWavClick">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="download" Size="13"/>
+            <TextBlock Text="Exporter WAV"/>
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+    </Border>
+
+    <!-- Main 2-Column Audio Workspace: Waveform + Spectrum | FX Rack -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,5,370">
+      <!-- Left: Waveform Editor + Quick Shaping + Spectrum -->
+      <Border Grid.Column="0" Classes="panel" Padding="12">
+        <Grid RowDefinitions="Auto,*,Auto,110">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ctrl:LucideIcon Icon="audio-waveform" Size="16" Brush="{DynamicResource AccentLightBrush}"/>
+              <TextBlock Text="{Binding AudioSourceTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding AudioLoudnessDisplay}" FontFamily="{StaticResource StudioMonoFont}" FontSize="11.5" Foreground="{DynamicResource AccentLightBrush}" VerticalAlignment="Center"/>
+          </Grid>
+
+          <Grid Grid.Row="1" ColumnDefinitions="*,26">
+            <ctrl:WaveformEditorControl x:Name="WaveformControl" Grid.Column="0"
+                                        Peaks="{Binding AudioWaveformPeaks}"
+                                        DurationSeconds="{Binding AudioDurationSeconds}"
+                                        PlayheadSeconds="{Binding AudioPlayheadSeconds}"
+                                        SelectionStart="{Binding AudioSelectionStart}"
+                                        SelectionEnd="{Binding AudioSelectionEnd}"/>
+            <ctrl:AudioMeterControl Grid.Column="1" Margin="8,0,0,0"
+                                    LeftLevel="{Binding AudioLiveMeterLeft}"
+                                    RightLevel="{Binding AudioLiveMeterRight}"/>
+          </Grid>
+
+          <!-- Gain / Speed WSOLA / Fades -->
+          <Border Grid.Row="2" Classes="card" Padding="12,10" Margin="0,10,0,10">
+            <UniformGrid Columns="4">
+              <StackPanel Margin="0,0,10,0">
+                <TextBlock Text="{Binding AudioGainDb, StringFormat='Gain : {0:+0.0;-0.0;0.0} dB'}" FontSize="11"/>
+                <Slider Minimum="-24" Maximum="18" Value="{Binding AudioGainDb}" PropertyChanged="OnAudioShapingSliderChanged"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,0">
+                <TextBlock Text="{Binding AudioSpeedFactor, StringFormat='Vitesse (WSOLA) : {0:F2}x'}" FontSize="11"/>
+                <Slider Minimum="0.5" Maximum="2.0" Value="{Binding AudioSpeedFactor}" PropertyChanged="OnAudioShapingSliderChanged"/>
+              </StackPanel>
+              <StackPanel Margin="0,0,10,0">
+                <TextBlock Text="{Binding AudioFadeInSec, StringFormat='Fondu Entrée : {0:F1} s'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="5" Value="{Binding AudioFadeInSec}" PropertyChanged="OnAudioShapingSliderChanged"/>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Text="{Binding AudioFadeOutSec, StringFormat='Fondu Sortie : {0:F1} s'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="5" Value="{Binding AudioFadeOutSec}" PropertyChanged="OnAudioShapingSliderChanged"/>
+              </StackPanel>
+            </UniformGrid>
+          </Border>
+
+          <!-- Real-Time FFT Spectrum -->
+          <Grid Grid.Row="3" RowDefinitions="Auto,*">
+            <TextBlock Grid.Row="0" Classes="sectionTitle" Text="ANALYSEUR DE SPECTRE TEMPS RÉEL (FFT 32 BANDES)" Margin="0,0,0,4"/>
+            <ctrl:SpectrumVisualizerControl Grid.Row="1" Bars="{Binding AudioSpectrumBars}"/>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
+      <!-- Right: Pro Audio Effects Chain with On/Off Toggles + Presets + Reset -->
+      <Border Grid.Column="2" Classes="panel" Padding="10">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+            <TextBlock Classes="sectionTitle" Text="CHAÎNE D'EFFETS AUDIO (ON / OFF)" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Classes="studio" Padding="8,4" Command="{Binding ResetAllAudioEffectsCommand}" ToolTip.Tip="Tout réinitialiser">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+                <TextBlock Text="Tout Reset" FontSize="11"/>
+              </StackPanel>
+            </Button>
+          </Grid>
+
+          <!-- 10 One-Click Audio Presets -->
+          <StackPanel Grid.Row="1" Spacing="4" Margin="0,0,0,8">
+            <TextBlock Text="Préréglages Studio" FontSize="11" Foreground="#94A3B8"/>
+            <ItemsControl ItemsSource="{Binding AudioChainPresets}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="audio:AudioChainPreset">
+                  <Button Classes="studio" Margin="0,0,4,4" Padding="8,4" FontSize="10.5" Content="{Binding Name}" ToolTip.Tip="{Binding Description}"
+                          Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyAudioChainPresetCommand}"
+                          CommandParameter="{Binding Id}"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Add / Toggle Effect Buttons -->
+          <WrapPanel Grid.Row="2" Margin="0,0,0,8">
+            <ItemsControl ItemsSource="{Binding AvailableAudioEffects}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="audio:AudioEffectKind">
+                  <Button Classes="studio" Margin="0,0,4,4" Padding="7,3" FontSize="10.5" Content="{Binding}"
+                          Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddAudioEffectCommand}"
+                          CommandParameter="{Binding}"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </WrapPanel>
+
+          <!-- Active Effect Cards with Enable Toggle + Reset -->
+          <ScrollViewer Grid.Row="3">
+            <ItemsControl ItemsSource="{Binding AudioEffects}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AudioEffectItemVm">
+                  <Border Classes="card" Padding="9,8" Margin="0,0,0,6">
+                    <StackPanel Spacing="5">
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,6,0" ToolTip.Tip="Activer / Désactiver cet effet"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" Classes="tool" Padding="4,2" Command="{Binding ResetEffectCommand}" ToolTip.Tip="Réinitialiser cet effet">
+                          <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+                        </Button>
+                        <Button Grid.Column="3" Classes="tool" Padding="4,2" Command="{Binding RemoveEffectCommand}" ToolTip.Tip="Supprimer">
+                          <ctrl:LucideIcon Icon="trash" Size="12"/>
+                        </Button>
+                      </Grid>
+                      <TextBlock Text="{Binding Param1Label}" FontSize="10.5" Foreground="#94A3B8"/>
+                      <Slider Minimum="{Binding Param1Min}" Maximum="{Binding Param1Max}" Value="{Binding Param1Value}"/>
+                      <StackPanel IsVisible="{Binding HasParam2}" Spacing="2">
+                        <TextBlock Text="{Binding Param2Label}" FontSize="10.5" Foreground="#94A3B8"/>
+                        <Slider Minimum="{Binding Param2Min}" Maximum="{Binding Param2Max}" Value="{Binding Param2Value}"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+  </Grid>
 </UserControl>

@@ -10,8 +10,8 @@ namespace OpenCraft.Installer;
 
 internal static class Program
 {
-    public const string AppDisplayName = "OpenCraft Studio";
-    public const string AppVersion = "8.0.0";
+    public const string AppDisplayName = "Logi Pro";
+    public const string AppVersion = "9.0.0";
     public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCraftStudio";
 
     [STAThread]

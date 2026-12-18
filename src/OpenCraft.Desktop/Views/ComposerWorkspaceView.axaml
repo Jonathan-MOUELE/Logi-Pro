@@ -1,9 +1,215 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
              x:Class="OpenCraft.Desktop.Views.ComposerWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Border Classes="panel" Margin="6">
-    <TextBlock Text="Composer (en construction)" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B"/>
-  </Border>
+  <Grid RowDefinitions="Auto,*" Margin="6">
+    <!-- Top Composer Transport & Export Bar -->
+    <Border Grid.Row="0" Classes="panel" Padding="10,7" Margin="0,0,0,6">
+      <WrapPanel VerticalAlignment="Center">
+        <Button Classes="primary" Margin="0,0,8,2" Command="{Binding ToggleComposerPlayCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ctrl:LucideIcon Icon="play" Size="14" Brush="{DynamicResource AccentOnBrush}"/>
+            <TextBlock Text="Lecture / Stop" FontWeight="Bold"/>
+          </StackPanel>
+        </Button>
+
+        <TextBlock Text="{Binding ComposerBpm, StringFormat='BPM : {0:F0}'}" VerticalAlignment="Center" FontFamily="{StaticResource StudioMonoFont}" FontSize="12" Margin="4,0,6,2" Foreground="{DynamicResource AccentLightBrush}"/>
+        <Slider Minimum="55" Maximum="200" Value="{Binding ComposerBpm}" Width="110" Margin="0,0,10,2"/>
+
+        <TextBlock Text="{Binding ComposerSwing, StringFormat='Swing : {0:P0}'}" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,6,2"/>
+        <Slider Minimum="0" Maximum="0.45" Value="{Binding ComposerSwing}" Width="80" Margin="0,0,10,2"/>
+
+        <TextBlock Text="{Binding ComposerLoopBars, StringFormat='Mesures : {0}'}" VerticalAlignment="Center" FontSize="11.5" Margin="0,0,6,2"/>
+        <Slider Minimum="1" Maximum="16" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding ComposerLoopBars}" Width="76" Margin="0,0,10,2"/>
+
+        <CheckBox Content="Métronome" IsChecked="{Binding ComposerMetronome}" FontSize="11.5" Margin="0,0,8,2"/>
+        <CheckBox Content="Enreg. Live Cubes" IsChecked="{Binding ComposerRecordLive}" FontSize="11.5" Margin="0,0,10,2" ToolTip.Tip="Enregistre vos clics sur les Cubes en direct dans le séquenceur"/>
+
+        <Button Classes="studio" Margin="0,0,4,2" Content="Vider grille" Command="{Binding ClearAllComposerStepsCommand}"/>
+        <Button Classes="studio" Margin="0,0,4,2" Command="{Binding SendComposerToAudioEditorCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="audio-waveform" Size="13"/>
+            <TextBlock Text="Éditer le son"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="primary" Margin="0,0,4,2" Command="{Binding BounceComposerToTimelineCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="plus" Size="13" Brush="{DynamicResource AccentOnBrush}"/>
+            <TextBlock Text="Envoyer vers Timeline"/>
+          </StackPanel>
+        </Button>
+        <Button Classes="studio" Margin="0,0,0,2" Click="OnExportComposerWavClick">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <ctrl:LucideIcon Icon="download" Size="13"/>
+            <TextBlock Text="Exporter WAV"/>
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+    </Border>
+
+    <!-- Main 2-Column Composer: Left Kits & Custom Import | Right 32 Sound Cubes + 16-Step Sequencer -->
+    <Grid Grid.Row="1" ColumnDefinitions="240,5,*">
+      <!-- Left: 10 Built-in Kits (160 Sounds) + Custom Audio Sample Cube Loader -->
+      <Border Grid.Column="0" Classes="panel" Padding="10">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,8">
+            <TextBlock Classes="sectionTitle" Text="KITS STUDIO (160 SONS PRO)"/>
+            <Button Classes="primary" HorizontalAlignment="Stretch" Click="OnImportCustomCubeSampleClick" ToolTip.Tip="Importe votre propre son WAV/MP3 dans le Cube sélectionné">
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="upload" Size="13" Brush="{DynamicResource AccentOnBrush}"/>
+                <TextBlock Text="+ Son perso dans Cube"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="studio" HorizontalAlignment="Stretch" Click="OnImportCustomCubeFolderClick">
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="folder-plus" Size="13"/>
+                <TextBlock Text="Importer dossier sons"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding ComposerKits}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:ComposerKitVm">
+                  <Button Classes="studio" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,4" Padding="9,7"
+                          Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectComposerKitCommand}"
+                          CommandParameter="{Binding Id}">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12"/>
+                      <TextBlock Text="{Binding Style}" FontSize="10" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <!-- Selected Cube Customizer (with Color Wheel) -->
+          <Border Grid.Row="2" Classes="card" Padding="9" Margin="0,8,0,0" IsVisible="{Binding SelectedComposerCube, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="6" DataContext="{Binding SelectedComposerCube}">
+              <TextBlock Classes="sectionTitle" Text="CUBE SÉLECTIONNÉ"/>
+              <Grid ColumnDefinitions="Auto,*">
+                <ctrl:ColorPickerButton Grid.Column="0" Hex="{Binding ColorHex, Mode=TwoWay}" SwatchSize="24" Margin="0,0,8,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+              <Button Classes="studio" HorizontalAlignment="Stretch" Content="+ Ajouter au séquenceur" Command="{Binding AddToSequencerCommand}"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
+      <!-- Right: 8x4 Interactive Sound Cubes Grid (Top) + 16-Step Sequencer & Mixer (Bottom) -->
+      <Grid Grid.Column="2" RowDefinitions="*,5,290">
+        <!-- 32 Live Playable Sound Cubes (GarageBand / MPC style) -->
+        <Border Grid.Row="0" Classes="panel" Padding="10">
+          <Grid RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ctrl:LucideIcon Icon="grid" Size="15" Brush="{DynamicResource AccentLightBrush}"/>
+                <TextBlock Text="CUBES SONORES LIVE (32 PADS — CLIC OU CLAVIER)" Classes="sectionTitle" VerticalAlignment="Center"/>
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding ComposerStatusText}" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1">
+              <ItemsControl ItemsSource="{Binding ComposerCubes}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="8"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ComposerCubeVm">
+                    <Border Margin="3" CornerRadius="9" Background="#141824" BorderBrush="{Binding ColorHex}" BorderThickness="1.5" Padding="6,5">
+                      <Grid RowDefinitions="Auto,*,Auto">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding Hotkey}" FontFamily="{StaticResource StudioMonoFont}" FontSize="9.5" Foreground="#94A3B8"/>
+                          <Border Grid.Column="1" Width="8" Height="8" CornerRadius="4" Background="{Binding ColorHex}"/>
+                        </Grid>
+                        <Button Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="2,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                Command="{Binding TriggerCommand}" ToolTip.Tip="Cliquer pour jouer ce Cube en temps réel">
+                          <TextBlock Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold" Foreground="#F8FAFC" TextWrapping="Wrap" TextAlignment="Center" MaxLines="2"/>
+                        </Button>
+                        <Button Grid.Row="2" Classes="tool" Padding="2,1" HorizontalAlignment="Stretch" Command="{Binding AddToSequencerCommand}" ToolTip.Tip="Ajouter comme piste dans le séquenceur">
+                          <TextBlock Text="+ Piste" FontSize="9.5" Foreground="#94A3B8" HorizontalAlignment="Center"/>
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+
+        <GridSplitter Grid.Row="1" ResizeDirection="Rows"/>
+
+        <!-- 16-Step Sequencer & Mixer -->
+        <Border Grid.Row="2" Classes="panel" Padding="10">
+          <Grid RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+              <TextBlock Classes="sectionTitle" Text="SÉQUENCEUR 16 PAS &amp; MIXEUR TEMPS RÉEL" VerticalAlignment="Center"/>
+              <ctrl:SpectrumVisualizerControl Grid.Column="1" Width="180" Height="22" Bars="{Binding AudioSpectrumBars}"/>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1">
+              <ItemsControl ItemsSource="{Binding ComposerTracks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ComposerTrackVm">
+                    <Border Classes="card" Padding="6,4" Margin="0,0,0,4">
+                      <Grid ColumnDefinitions="155,70,Auto,*">
+                        <!-- Track Label & Preview -->
+                        <Button Grid.Column="0" Classes="tool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="4,2" Command="{Binding PreviewSoundCommand}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Width="6" Height="18" CornerRadius="3" Background="{Binding ColorHex}"/>
+                            <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="120"/>
+                          </StackPanel>
+                        </Button>
+
+                        <!-- Track Volume -->
+                        <Slider Grid.Column="1" Minimum="0" Maximum="1.2" Value="{Binding Volume}" Margin="4,0"/>
+
+                        <!-- Mute / Solo / Clear / Delete -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" Margin="2,0,8,0" VerticalAlignment="Center">
+                          <ToggleButton IsChecked="{Binding Muted}" Content="M" FontSize="10" Padding="5,2" MinWidth="22" ToolTip.Tip="Muet"/>
+                          <ToggleButton IsChecked="{Binding Solo}" Content="S" FontSize="10" Padding="5,2" MinWidth="22" ToolTip.Tip="Solo"/>
+                          <Button Classes="tool" Padding="4,2" Command="{Binding ClearTrackStepsCommand}" ToolTip.Tip="Vider la ligne">
+                            <ctrl:LucideIcon Icon="rotate-ccw" Size="11"/>
+                          </Button>
+                          <Button Classes="tool" Padding="4,2" Command="{Binding DeleteTrackCommand}" ToolTip.Tip="Supprimer la piste">
+                            <ctrl:LucideIcon Icon="trash" Size="11"/>
+                          </Button>
+                        </StackPanel>
+
+                        <!-- 16 Clickable Beat Steps -->
+                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Steps}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="16"/></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SequencerStepVm">
+                              <Button Margin="2,0" Padding="0" Height="26" HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="5"
+                                      Command="{Binding ToggleCommand}"
+                                      Classes="studio"
+                                      Classes.active="{Binding IsActive}">
+                                <Border CornerRadius="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                        IsVisible="{Binding IsCurrentPlayhead}" BorderBrush="#FFFFFF" BorderThickness="1.8"/>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
 </UserControl>

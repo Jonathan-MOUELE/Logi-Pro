@@ -38,12 +38,16 @@ public enum StickerKind
     LightningBolt,
     // Bandeaux & TV
     BreakingNewsBanner,
-    GpsLocationPin
+    GpsLocationPin,
+    // Image Pack Sticker (Microsoft Fluent Emoji 3D MIT / User PNG)
+    CustomImage
 }
 
 public sealed class StickerSettings
 {
     public StickerKind Kind { get; set; } = StickerKind.SubscribeButton;
+    public string? ImageStickerId { get; set; }
+    public string? ImageFilePath { get; set; }
     public string PrimaryColorHex { get; set; } = "#FF2D46";
     public string SecondaryColorHex { get; set; } = "#FFFFFF";
     public string Label { get; set; } = string.Empty;
@@ -53,6 +57,8 @@ public sealed class StickerSettings
     public StickerSettings Clone() => new()
     {
         Kind = Kind,
+        ImageStickerId = ImageStickerId,
+        ImageFilePath = ImageFilePath,
         PrimaryColorHex = PrimaryColorHex,
         SecondaryColorHex = SecondaryColorHex,
         Label = Label,
@@ -134,4 +140,65 @@ public static class StickerCatalog
             Scale = 1.0f
         };
     }
+
+    public static StickerSettings CreateImageSticker(string id, string filePath, string label) => new()
+    {
+        Kind = StickerKind.CustomImage,
+        ImageStickerId = id,
+        ImageFilePath = filePath,
+        Label = label,
+        Animated = true,
+        Scale = 1.0f
+    };
+
+    public static List<ImageStickerManifestItem> LoadBundledImageStickers(params string[] candidateDirs)
+    {
+        var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        foreach (string dir in candidateDirs)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            string manifestPath = Path.Combine(dir, "stickers.json");
+            if (!File.Exists(manifestPath)) continue;
+            try
+            {
+                var doc = System.Text.Json.JsonSerializer.Deserialize<ImageStickerManifest>(File.ReadAllText(manifestPath), opts);
+                if (doc?.Items is { Count: > 0 })
+                {
+                    var resolved = new List<ImageStickerManifestItem>(doc.Items.Count);
+                    foreach (var it in doc.Items)
+                    {
+                        string full = Path.Combine(dir, it.File);
+                        if (File.Exists(full))
+                        {
+                            it.FullPath = full;
+                            resolved.Add(it);
+                        }
+                    }
+                    if (resolved.Count > 0) return resolved;
+                }
+            }
+            catch { }
+        }
+        return [];
+    }
+}
+
+public sealed class ImageStickerManifest
+{
+    public string SchemaVersion { get; set; } = "9.0";
+    public int Count { get; set; }
+    public List<ImageStickerManifestItem> Items { get; set; } = [];
+}
+
+public sealed class ImageStickerManifestItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = "Réactions";
+    public string File { get; set; } = string.Empty;
+    public string Tags { get; set; } = string.Empty;
+    public string Source { get; set; } = "Microsoft Fluent Emoji 3D";
+    public string License { get; set; } = "MIT";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string FullPath { get; set; } = string.Empty;
 }

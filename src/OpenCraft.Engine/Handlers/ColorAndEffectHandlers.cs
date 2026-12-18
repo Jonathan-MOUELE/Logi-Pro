@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OpenCraft.Core.Color;
 using OpenCraft.Core.Effects;
+using OpenCraft.Core.Timeline;
 using OpenCraft.Engine.Commands;
 
 namespace OpenCraft.Engine.Handlers;
@@ -331,6 +332,240 @@ internal static class ColorAndEffectHandlers
                 track.Keyframes.Add(new Keyframe(time, val, KeyframeEasing.EaseInOut));
                 return CommandResult.Ok($"Keyframe effet ajoutée ({param} @ {time:F2}s = {val:F2}).");
             });
+
+        registry.Register(
+            "effect.reset_node",
+            "effect",
+            "Réinitialise les paramètres d'un effet à leurs valeurs par défaut.",
+            """{"type":"object","required":["effectId"],"properties":{"target":{"type":"string"},"clipId":{"type":"string"},"effectId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var list = ResolveEffectsTarget(session, args, out _);
+                var fx = list?.FirstOrDefault(e => e.Id == args.GetString("effectId"));
+                if (fx == null) return CommandResult.Fail("Effet introuvable.");
+                var fresh = EffectNode.CreateDefault(fx.Type);
+                fx.Parameters = fresh.Parameters;
+                fx.Keyframes.Clear();
+                return CommandResult.Ok($"Effet '{fx.Name}' réinitialisé.");
+            });
+
+        registry.Register(
+            "effect.clear_all",
+            "effect",
+            "Supprime et réinitialise tous les effets sur la cible.",
+            """{"type":"object","properties":{"target":{"type":"string"},"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var list = ResolveEffectsTarget(session, args, out string label);
+                if (list == null) return CommandResult.Fail("Cible introuvable.");
+                list.Clear();
+                return CommandResult.Ok($"Tous les effets supprimés sur {label}.");
+            });
+
+        // --- V9 Stackable Pro Filters (multiple filters per clip / track / adjustment) ---
+        registry.Register(
+            "filter.add",
+            "color",
+            "Ajoute un filtre pro empilable sur le clip (ou active/désactive s'il est déjà présent sauf allowDuplicate=true).",
+            """{"type":"object","required":["filterId"],"properties":{"clipId":{"type":"string"},"filterId":{"type":"string"},"intensity":{"type":"number"},"allowDuplicate":{"type":"boolean"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = ResolveClipOrFallback(session, args.GetString("clipId"));
+                if (clip == null) return CommandResult.Fail("Ajoutez d'abord un clip sur la timeline.");
+                string fid = args.GetString("filterId") ?? "";
+                var preset = ProFilterCatalog.FindById(fid);
+                if (preset == null) return CommandResult.Fail($"Filtre '{fid}' introuvable.");
+                bool allowDup = args.GetBool("allowDuplicate") ?? false;
+                var existing = clip.Filters.FirstOrDefault(f => f.FilterId.Equals(preset.Id, StringComparison.OrdinalIgnoreCase));
+                if (existing != null && !allowDup)
+                {
+                    existing.Enabled = !existing.Enabled;
+                    return CommandResult.Ok($"Filtre '{preset.Name}' {(existing.Enabled ? "activé" : "désactivé")}.");
+                }
+                var node = new ClipFilterNode
+                {
+                    FilterId = preset.Id,
+                    DisplayName = preset.Name,
+                    Enabled = true,
+                    Intensity = Math.Clamp(args.GetFloat("intensity") ?? 0.85f, 0f, 1f)
+                };
+                clip.Filters.Add(node);
+                return CommandResult.Ok($"Filtre '{preset.Name}' ajouté sur '{clip.Name}'.", new { node.Id });
+            });
+
+        registry.Register(
+            "filter.toggle",
+            "color",
+            "Active ou désactive un filtre dans la pile d'un clip.",
+            """{"type":"object","required":["nodeId"],"properties":{"clipId":{"type":"string"},"nodeId":{"type":"string"},"enabled":{"type":"boolean"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = ResolveClipOrFallback(session, args.GetString("clipId"));
+                var f = clip?.Filters.FirstOrDefault(x => x.Id == args.GetString("nodeId"));
+                if (f == null) return CommandResult.Fail("Filtre introuvable.");
+                f.Enabled = args.GetBool("enabled") ?? !f.Enabled;
+                return CommandResult.Ok($"Filtre '{f.DisplayName}' {(f.Enabled ? "activé" : "désactivé")}.");
+            });
+
+        registry.Register(
+            "filter.set_intensity",
+            "color",
+            "Règle l'intensité (0..1) d'un filtre empilé.",
+            """{"type":"object","required":["nodeId","intensity"],"properties":{"clipId":{"type":"string"},"nodeId":{"type":"string"},"intensity":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = ResolveClipOrFallback(session, args.GetString("clipId"));
+                var f = clip?.Filters.FirstOrDefault(x => x.Id == args.GetString("nodeId"));
+                if (f == null) return CommandResult.Fail("Filtre introuvable.");
+                f.Intensity = Math.Clamp(args.GetFloat("intensity") ?? 0.85f, 0f, 1f);
+                return CommandResult.Ok($"Intensité '{f.DisplayName}' : {f.Intensity:P0}.");
+            });
+
+        registry.Register(
+            "filter.remove",
+            "color",
+            "Supprime un filtre de la pile d'un clip.",
+            """{"type":"object","required":["nodeId"],"properties":{"clipId":{"type":"string"},"nodeId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = ResolveClipOrFallback(session, args.GetString("clipId"));
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+                clip.Filters.RemoveAll(x => x.Id == args.GetString("nodeId"));
+                return CommandResult.Ok("Filtre supprimé.");
+            });
+
+        registry.Register(
+            "filter.clear_all",
+            "color",
+            "Réinitialise tous les filtres empilés sur le clip.",
+            """{"type":"object","properties":{"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = ResolveClipOrFallback(session, args.GetString("clipId"));
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+                clip.Filters.Clear();
+                return CommandResult.Ok($"Tous les filtres effacés sur '{clip.Name}'.");
+            });
+
+        registry.Register(
+            "filter.apply_to_track",
+            "color",
+            "Applique un filtre pro à tous les clips vidéo de la timeline (multi-endroits).",
+            """{"type":"object","required":["filterId"],"properties":{"filterId":{"type":"string"},"intensity":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string fid = args.GetString("filterId") ?? "";
+                var preset = ProFilterCatalog.FindById(fid);
+                if (preset == null) return CommandResult.Fail($"Filtre '{fid}' introuvable.");
+                float intensity = Math.Clamp(args.GetFloat("intensity") ?? 0.85f, 0f, 1f);
+                int count = 0;
+                foreach (var tr in session.Project.Timeline.Tracks.Where(t => t.Kind is TrackKind.Video or TrackKind.Adjustment))
+                {
+                    foreach (var c in tr.Clips)
+                    {
+                        var existing = c.Filters.FirstOrDefault(x => x.FilterId == preset.Id);
+                        if (existing != null) { existing.Enabled = true; existing.Intensity = intensity; }
+                        else c.Filters.Add(new ClipFilterNode { FilterId = preset.Id, DisplayName = preset.Name, Enabled = true, Intensity = intensity });
+                        count++;
+                    }
+                }
+                return count > 0
+                    ? CommandResult.Ok($"Filtre '{preset.Name}' appliqué sur {count} clip(s).")
+                    : CommandResult.Fail("Aucun clip vidéo sur la timeline.");
+            });
+
+        // --- V9 Pro Film Grain & Optics Finishing ---
+        registry.Register(
+            "color.set_pro_finishing",
+            "color",
+            "Règle les paramètres avancés de grain pellicule, halation, bloom, clarté, split toning et mixeur RVB.",
+            """{"type":"object","properties":{"target":{"type":"string"},"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var grade = ResolveGradeTarget(session, args, out string label);
+                if (grade == null) return CommandResult.Fail("Cible introuvable.");
+                if (args.GetFloat("grainAmount") is { } ga) grade.FilmGrainAmount = Math.Clamp(ga, 0f, 1f);
+                if (args.GetFloat("grainSize") is { } gs) grade.FilmGrainSize = Math.Clamp(gs, 0.5f, 4f);
+                if (args.GetFloat("grainRoughness") is { } gr) grade.FilmGrainRoughness = Math.Clamp(gr, 0f, 1f);
+                if (args.GetFloat("grainShadow") is { } gsh) grade.FilmGrainShadowWeight = Math.Clamp(gsh, 0f, 2f);
+                if (args.GetFloat("grainMid") is { } gm) grade.FilmGrainMidtoneWeight = Math.Clamp(gm, 0f, 2f);
+                if (args.GetFloat("grainHigh") is { } gh) grade.FilmGrainHighlightWeight = Math.Clamp(gh, 0f, 2f);
+                if (args.GetFloat("grainChroma") is { } gc) grade.FilmGrainChroma = Math.Clamp(gc, 0f, 1f);
+                if (args.GetBool("grainAnimated") is { } ganim) grade.FilmGrainAnimated = ganim;
+
+                if (args.GetFloat("halationAmount") is { } ha) grade.HalationAmount = Math.Clamp(ha, 0f, 1f);
+                if (args.GetFloat("halationThreshold") is { } ht) grade.HalationThreshold = Math.Clamp(ht, 0.3f, 0.98f);
+                if (args.GetString("halationTintHex") is { } hhex) grade.HalationTintHex = hhex;
+                if (args.GetFloat("bloomAmount") is { } ba) grade.BloomAmount = Math.Clamp(ba, 0f, 1f);
+                if (args.GetFloat("bloomThreshold") is { } bt) grade.BloomThreshold = Math.Clamp(bt, 0.3f, 0.98f);
+                if (args.GetFloat("chromaticAberration") is { } ca) grade.ChromaticAberration = Math.Clamp(ca, 0f, 1f);
+                if (args.GetFloat("clarity") is { } cl) grade.ClarityAmount = Math.Clamp(cl, -1f, 1f);
+                if (args.GetFloat("dehaze") is { } dh) grade.DehazeAmount = Math.Clamp(dh, -1f, 1f);
+                if (args.GetFloat("sharpen") is { } sh) grade.SharpenAmount = Math.Clamp(sh, 0f, 1f);
+                if (args.GetFloat("blackFade") is { } bf) grade.BlackFade = Math.Clamp(bf, 0f, 0.45f);
+                if (args.GetFloat("vignetteRoundness") is { } vr) grade.VignetteRoundness = Math.Clamp(vr, 0f, 1f);
+                if (args.GetString("vignetteColorHex") is { } vhex) grade.VignetteColorHex = vhex;
+
+                if (args.GetString("splitShadowHex") is { } ssh) grade.SplitShadowColorHex = ssh;
+                if (args.GetString("splitHighlightHex") is { } shh) grade.SplitHighlightColorHex = shh;
+                if (args.GetFloat("splitShadowStrength") is { } sss) grade.SplitShadowStrength = Math.Clamp(sss, 0f, 1f);
+                if (args.GetFloat("splitHighlightStrength") is { } shs) grade.SplitHighlightStrength = Math.Clamp(shs, 0f, 1f);
+                if (args.GetFloat("splitBalance") is { } sb) grade.SplitBalance = Math.Clamp(sb, -1f, 1f);
+
+                if (args.GetFloat("channelRR") is { } rr) grade.ChannelRR = Math.Clamp(rr, -1f, 2f);
+                if (args.GetFloat("channelGG") is { } gg) grade.ChannelGG = Math.Clamp(gg, -1f, 2f);
+                if (args.GetFloat("channelBB") is { } bb) grade.ChannelBB = Math.Clamp(bb, -1f, 2f);
+                return CommandResult.Ok($"Finition pro mise à jour sur {label}.");
+            });
+
+        registry.Register(
+            "color.apply_grain_preset",
+            "color",
+            "Applique un préréglage d'émulsion de grain cinéma (8mm/16mm/35mm/65mm/Kodak/Tri-X/HP5).",
+            """{"type":"object","required":["presetId"],"properties":{"target":{"type":"string"},"clipId":{"type":"string"},"presetId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var grade = ResolveGradeTarget(session, args, out string label);
+                if (grade == null) return CommandResult.Fail("Cible introuvable.");
+                string pid = args.GetString("presetId") ?? "35mm_cinema";
+                var gp = ProFilterCatalog.GrainPresets.FirstOrDefault(p => p.Id.Equals(pid, StringComparison.OrdinalIgnoreCase));
+                if (gp == null) return CommandResult.Fail("Preset grain introuvable.");
+                grade.FilmGrainPreset = gp.Id;
+                grade.FilmGrainAmount = gp.Amount;
+                grade.FilmGrainSize = gp.Size;
+                grade.FilmGrainRoughness = gp.Roughness;
+                grade.FilmGrainShadowWeight = gp.ShadowWeight;
+                grade.FilmGrainMidtoneWeight = gp.MidtoneWeight;
+                grade.FilmGrainHighlightWeight = gp.HighlightWeight;
+                grade.FilmGrainChroma = gp.Chroma;
+                return CommandResult.Ok($"Grain « {gp.Name} » appliqué sur {label}.");
+            });
+    }
+
+    private static TimelineClip? ResolveClipOrFallback(StudioSession session, string? clipId)
+    {
+        var clip = session.Project.Timeline.FindClip(clipId ?? session.Project.Timeline.SelectedClipId, out _);
+        if (clip != null) return clip;
+        double t = session.Project.Timeline.PlayheadSeconds;
+        foreach (var tr in session.Project.Timeline.Tracks.Where(x => x.Kind is TrackKind.Video or TrackKind.Adjustment))
+        {
+            var under = tr.Clips.FirstOrDefault(c => t >= c.StartSeconds && t <= c.EndSeconds);
+            if (under != null) return under;
+        }
+        return session.Project.Timeline.Tracks
+            .Where(x => x.Kind is TrackKind.Video or TrackKind.Adjustment)
+            .SelectMany(x => x.Clips)
+            .FirstOrDefault();
     }
 
     public static ColorGradeSettings? ResolveGradeTarget(StudioSession session, JsonElement? args, out string label)
@@ -371,7 +606,7 @@ internal static class ColorAndEffectHandlers
         }
 
         string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
-        var clip = session.Project.Timeline.FindClip(clipId, out _);
+        var clip = ResolveClipOrFallback(session, clipId);
         if (clip != null)
         {
             label = $"Clip '{clip.Name}'";

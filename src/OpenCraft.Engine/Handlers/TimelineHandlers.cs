@@ -56,16 +56,30 @@ internal static class TimelineHandlers
             "timeline.add_sticker",
             "timeline",
             "Ajoute un sticker ou overlay vectoriel animé sur la timeline.",
-            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string"},"trackId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"},"label":{"type":"string"}}}""",
+            """{"type":"object","properties":{"kind":{"type":"string"},"imageStickerId":{"type":"string"},"imageFilePath":{"type":"string"},"trackId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"},"label":{"type":"string"}}}""",
             mutatesState: true,
             (session, args) =>
             {
-                if (!Enum.TryParse<StickerKind>(args.GetString("kind"), true, out var kind))
-                    kind = StickerKind.SubscribeButton;
-                var item = StickerCatalog.Items.FirstOrDefault(i => i.Kind == kind) ?? StickerCatalog.Items[0];
-                var settings = StickerCatalog.CreateDefault(kind);
+                string? imageId = args.GetString("imageStickerId");
+                string? imagePath = args.GetString("imageFilePath");
                 string? customLabel = args.GetString("label");
-                if (!string.IsNullOrWhiteSpace(customLabel)) settings.Label = customLabel;
+                StickerSettings settings;
+                string displayName;
+
+                if (!string.IsNullOrWhiteSpace(imageId) || !string.IsNullOrWhiteSpace(imagePath))
+                {
+                    displayName = !string.IsNullOrWhiteSpace(customLabel) ? customLabel : (imageId ?? "Sticker");
+                    settings = StickerCatalog.CreateImageSticker(imageId ?? displayName, imagePath ?? string.Empty, displayName);
+                }
+                else
+                {
+                    if (!Enum.TryParse<StickerKind>(args.GetString("kind"), true, out var kind))
+                        kind = StickerKind.SubscribeButton;
+                    var item = StickerCatalog.Items.FirstOrDefault(i => i.Kind == kind) ?? StickerCatalog.Items[0];
+                    settings = StickerCatalog.CreateDefault(kind);
+                    if (!string.IsNullOrWhiteSpace(customLabel)) settings.Label = customLabel;
+                    displayName = item.DisplayName;
+                }
 
                 string? trackId = args.GetString("trackId");
                 var track = (!string.IsNullOrWhiteSpace(trackId)
@@ -83,7 +97,7 @@ internal static class TimelineHandlers
                 double dur = Math.Max(0.5, args.GetDouble("durationSeconds") ?? 3.5);
                 var clip = new TimelineClip
                 {
-                    Name = $"Sticker : {item.DisplayName}",
+                    Name = $"Sticker : {displayName}",
                     TrackId = track.Id,
                     StartSeconds = Math.Max(0, start),
                     DurationSeconds = dur,
@@ -92,7 +106,7 @@ internal static class TimelineHandlers
                 };
                 track.Clips.Add(clip);
                 session.Project.Timeline.SelectedClipId = clip.Id;
-                return CommandResult.Ok($"Sticker '{item.DisplayName}' placé à {start:F2}s.", new { clip.Id, kind = kind.ToString() });
+                return CommandResult.Ok($"Sticker '{displayName}' placé à {start:F2}s.", new { clip.Id, kind = settings.Kind.ToString() });
             });
 
         registry.Register(

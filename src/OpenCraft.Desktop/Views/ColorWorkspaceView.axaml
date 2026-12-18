@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ai="clr-namespace:OpenCraft.Core.AI;assembly=OpenCraft.Core"
+             xmlns:color="clr-namespace:OpenCraft.Core.Color;assembly=OpenCraft.Core"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
              xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.ColorWorkspaceView"
@@ -236,32 +237,153 @@
           </Grid>
         </TabItem>
 
-        <!-- Tab 5: Film Look Creator (DaVinci Resolve 19 Style) -->
-        <TabItem Header="Film Look Creator">
-          <Grid ColumnDefinitions="*,*,*" Margin="8,10,8,0">
-            <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,14,0">
-              <TextBlock Classes="sectionTitle" Text="TEXTURE PELLICULE 35MM"/>
-              <TextBlock Text="{Binding GradeGrain, StringFormat='Grain Cinéma 35mm : {0:P0}'}" FontSize="11.5"/>
-              <Slider Minimum="0" Maximum="1" Value="{Binding GradeGrain}"/>
-              <TextBlock Text="{Binding GradeHalation, StringFormat='Halation Pellicule : {0:F2}'}" FontSize="11.5"/>
-              <Slider Minimum="0" Maximum="1.5" Value="{Binding GradeHalation}"/>
-            </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="6" Margin="7,0">
-              <TextBlock Classes="sectionTitle" Text="OPTIQUE &amp; DENSITÉ"/>
-              <TextBlock Text="{Binding GradeVignette, StringFormat='Vignette Optique : {0:F2}'}" FontSize="11.5"/>
-              <Slider Minimum="-1" Maximum="1" Value="{Binding GradeVignette}"/>
-              <TextBlock Text="{Binding GradeVibrance, StringFormat='Densité Couleur (Vibrance) : {0:F2}'}" FontSize="11.5"/>
-              <Slider Minimum="-1" Maximum="1" Value="{Binding GradeVibrance}"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="8" Margin="14,0,0,0">
-              <TextBlock Classes="sectionTitle" Text="LOOKS CINÉMA 1-CLIC"/>
-              <UniformGrid Columns="2">
-                <Button Classes="studio" Content="Kodak 2383" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:kodak_2383"/>
-                <Button Classes="studio" Content="Fuji Eterna" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:fuji_eterna"/>
-                <Button Classes="studio" Content="Teal &amp; Orange" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:teal_orange"/>
-                <Button Classes="studio" Content="Bleach Bypass" Margin="2" Command="{Binding ApplyLutPresetCommand}" CommandParameter="builtin:bleach_bypass"/>
+        <!-- Tab 5: Éditeur de Grain Pellicule Pro -->
+        <TabItem Header="Grain &amp; Pellicule">
+          <ScrollViewer Margin="0,6,0,0">
+            <Grid ColumnDefinitions="290,*" Margin="4,0">
+              <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,12,0">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="sectionTitle" Text="ÉMULSIONS PELLICULE (11 PRESETS)" VerticalAlignment="Center"/>
+                  <Button Grid.Column="1" Classes="tool" Padding="5,2" Command="{Binding ResetGrainAndOpticsCommand}" ToolTip.Tip="Réinitialiser Grain &amp; Optique">
+                    <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+                  </Button>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding FilmGrainPresets}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="color:FilmGrainPresetDefinition">
+                      <Button Classes="studio" Margin="0,0,4,4" Padding="7,4" FontSize="10.5" Content="{Binding Name}" ToolTip.Tip="{Binding Description}"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyFilmGrainPresetCommand}"
+                              CommandParameter="{Binding Id}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <CheckBox Content="Grain animé par image (pellicule réelle)" IsChecked="{Binding GradeGrainAnimated}" FontSize="11.5"/>
+              </StackPanel>
+              <UniformGrid Grid.Column="1" Columns="3">
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrain, StringFormat='Intensité Grain : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeGrain}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainSize, StringFormat='Taille Grain : {0:F2}x'}" FontSize="11"/>
+                  <Slider Minimum="0.5" Maximum="3.5" Value="{Binding GradeGrainSize}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainRoughness, StringFormat='Rugosité / Dureté : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeGrainRoughness}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainShadow, StringFormat='Réponse Ombres : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="2" Value="{Binding GradeGrainShadow}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainMid, StringFormat='Réponse Médiums : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="2" Value="{Binding GradeGrainMid}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainHigh, StringFormat='Réponse Hautes Lum. : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="2" Value="{Binding GradeGrainHigh}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeGrainChroma, StringFormat='Couleur / Chroma (0=Mono) : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeGrainChroma}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeBlackFade, StringFormat='Noir Délavé (Matte) : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="0.4" Value="{Binding GradeBlackFade}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2" VerticalAlignment="Center">
+                  <Button Classes="studio" Content="Réinitialiser Grain &amp; Optique" Command="{Binding ResetGrainAndOpticsCommand}"/>
+                </StackPanel>
               </UniformGrid>
-              <Button Classes="primary" Content="Auto-Balance IA Locale" HorizontalAlignment="Stretch" Command="{Binding AutoBalanceColorCommand}"/>
+            </Grid>
+          </ScrollViewer>
+        </TabItem>
+
+        <!-- Tab 6: Optique, Halation, Bloom, Clarté & Vignette Couleur -->
+        <TabItem Header="Optique &amp; Halo">
+          <ScrollViewer Margin="0,6,0,0">
+            <UniformGrid Columns="3" Margin="4,0">
+              <StackPanel Margin="6,2">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding GradeHalation, StringFormat='Halation Pellicule : {0:P0}'}" FontSize="11" VerticalAlignment="Center"/>
+                  <ctrl:ColorPickerButton Grid.Column="1" Hex="{Binding GradeHalationTintHex, Mode=TwoWay}" SwatchSize="18"/>
+                </Grid>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeHalation}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeHalationThreshold, StringFormat='Seuil Halation : {0:F2}'}" FontSize="11"/>
+                <Slider Minimum="0.3" Maximum="0.98" Value="{Binding GradeHalationThreshold}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeBloomAmount, StringFormat='Bloom / Lueur Douce : {0:P0}'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeBloomAmount}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeChromaticAberration, StringFormat='Aberration Chromatique : {0:P0}'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeChromaticAberration}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeClarity, StringFormat='Clarté / Texture : {0:F2}'}" FontSize="11"/>
+                <Slider Minimum="-1" Maximum="1" Value="{Binding GradeClarity}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeDehaze, StringFormat='Correction Voile (Dehaze) : {0:F2}'}" FontSize="11"/>
+                <Slider Minimum="-1" Maximum="1" Value="{Binding GradeDehaze}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeSharpen, StringFormat='Netteté (Sharpen) : {0:P0}'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeSharpen}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding GradeVignette, StringFormat='Vignette Couleur : {0:P0}'}" FontSize="11" VerticalAlignment="Center"/>
+                  <ctrl:ColorPickerButton Grid.Column="1" Hex="{Binding GradeVignetteColorHex, Mode=TwoWay}" SwatchSize="18"/>
+                </Grid>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeVignette}"/>
+              </StackPanel>
+              <StackPanel Margin="6,2">
+                <TextBlock Text="{Binding GradeVignetteRoundness, StringFormat='Rondeur Vignette : {0:P0}'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="1" Value="{Binding GradeVignetteRoundness}"/>
+              </StackPanel>
+            </UniformGrid>
+          </ScrollViewer>
+        </TabItem>
+
+        <!-- Tab 7: Split Toning (Color Wheel) & Mixeur Canaux RVB -->
+        <TabItem Header="Split Toning &amp; RVB">
+          <Grid ColumnDefinitions="*,*" Margin="8,8,8,0">
+            <StackPanel Grid.Column="0" Spacing="8" Margin="0,0,14,0">
+              <TextBlock Classes="sectionTitle" Text="SPLIT TONING (CERCLE CHROMATIQUE)"/>
+              <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                <ctrl:ColorPickerButton Grid.Column="0" Hex="{Binding GradeSplitShadowHex, Mode=TwoWay}" SwatchSize="24" Margin="0,0,10,0"/>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding GradeSplitShadowStrength, StringFormat='Teinte Ombres : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeSplitShadowStrength}"/>
+                </StackPanel>
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                <ctrl:ColorPickerButton Grid.Column="0" Hex="{Binding GradeSplitHighlightHex, Mode=TwoWay}" SwatchSize="24" Margin="0,0,10,0"/>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding GradeSplitHighlightStrength, StringFormat='Teinte Hautes Lumières : {0:P0}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeSplitHighlightStrength}"/>
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="{Binding GradeSplitBalance, StringFormat='Balance Ombres / Hautes Lum. : {0:F2}'}" FontSize="11"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding GradeSplitBalance}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="8" Margin="14,0,0,0">
+              <TextBlock Classes="sectionTitle" Text="MIXEUR CANAUX RVB (PRO)"/>
+              <TextBlock Text="{Binding GradeChannelRR, StringFormat='Canal Rouge : {0:F2}'}" FontSize="11" Foreground="#F87171"/>
+              <Slider Minimum="0" Maximum="2" Value="{Binding GradeChannelRR}"/>
+              <TextBlock Text="{Binding GradeChannelGG, StringFormat='Canal Vert : {0:F2}'}" FontSize="11" Foreground="#34D399"/>
+              <Slider Minimum="0" Maximum="2" Value="{Binding GradeChannelGG}"/>
+              <TextBlock Text="{Binding GradeChannelBB, StringFormat='Canal Bleu : {0:F2}'}" FontSize="11" Foreground="#60A5FA"/>
+              <Slider Minimum="0" Maximum="2" Value="{Binding GradeChannelBB}"/>
+              <Button Classes="studio" Content="Réinitialiser Split &amp; RVB" HorizontalAlignment="Left" Command="{Binding ResetGrainAndOpticsCommand}"/>
             </StackPanel>
           </Grid>
         </TabItem>

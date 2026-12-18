@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -6,7 +6,7 @@ using Avalonia.Media;
 
 namespace OpenCraft.Desktop.Controls;
 
-/// <summary>Cercle chromatique (anneau de teinte + carrÃ© saturation/luminositÃ©).</summary>
+/// <summary>Cercle chromatique (anneau de teinte + carré saturation/luminosité).</summary>
 public sealed class ColorWheelPicker : Control
 {
     public static readonly StyledProperty<Color> SelectedColorProperty =
@@ -196,7 +196,7 @@ public sealed class ColorWheelPicker : Control
 
 /// <summary>
 /// Pastille couleur qui ouvre un cercle chromatique + champ HEX + pastilles rapides.
-/// Lier <see cref="Hex"/> (chaÃ®ne "#RRGGBB") ou <see cref="SelectedColor"/> en TwoWay.
+/// Lier <see cref="Hex"/> (chaîne "#RRGGBB") ou <see cref="SelectedColor"/> en TwoWay.
 /// </summary>
 public sealed class ColorPickerButton : Button
 {

@@ -76,15 +76,23 @@
 
     <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
 
-    <!-- Right: Active Effect Stack -->
+    <!-- Right: Active Effect & Filter Stack (On/Off Boolean + Per-Item Reset + Reset All) -->
     <Border Grid.Column="4" Classes="panel" Padding="10">
       <Grid RowDefinitions="Auto,*">
-        <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS APPLIQUÉS &amp; CLÉS" Margin="0,0,0,8"/>
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+          <TextBlock Classes="sectionTitle" Text="EFFETS &amp; FILTRES ACTIFS (ON / OFF)" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Classes="studio" Padding="8,4" Command="{Binding ResetAllClipEffectsCommand}" ToolTip.Tip="Supprimer et réinitialiser tous les effets">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+              <TextBlock Text="Tout Reset" FontSize="10.5"/>
+            </StackPanel>
+          </Button>
+        </Grid>
         <Grid Grid.Row="1">
           <Border IsVisible="{Binding !ActiveEffects.Count}" Background="#15171E" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="14" VerticalAlignment="Top" Margin="0,4">
             <StackPanel Spacing="6">
               <TextBlock Text="Aucun effet actif" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB"/>
-              <TextBlock Text="Sélectionnez un clip dans Montage puis cliquez un effet à gauche pour empiler des shaders GPU et animer leurs paramètres par images-clés." FontSize="11" Foreground="#8F97A8" TextWrapping="Wrap"/>
+              <TextBlock Text="Cliquez un effet à gauche pour l'activer ou le désactiver (sans doublons involontaires). Activez/désactivez chaque effet indépendamment ou réinitialisez en 1 clic." FontSize="11" Foreground="#8F97A8" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>
           <ScrollViewer IsVisible="{Binding ActiveEffects.Count}">
@@ -93,19 +101,20 @@
               <DataTemplate x:DataType="vm:EffectItemVm">
                 <Border Classes="card" Padding="8" Margin="0,0,0,8">
                   <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="Bold" FontSize="12.5" Foreground="#00C6D7" VerticalAlignment="Center"/>
-                      <Button Grid.Column="1" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding ToggleCommand}" ToolTip.Tip="Activer/Désactiver">
-                        <ctrl:LucideIcon Icon="eye" Size="13"/>
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                      <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="0,0,6,0" ToolTip.Tip="Activer / Désactiver cet effet"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentLightBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                      <Button Grid.Column="2" Classes="tool" Padding="5,3" Margin="1,0" Command="{Binding ResetNodeCommand}" ToolTip.Tip="Réinitialiser cet effet">
+                        <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
                       </Button>
-                      <Button Grid.Column="2" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding MoveUpCommand}" ToolTip.Tip="Monter">
-                        <ctrl:LucideIcon Icon="chevron-up" Size="13"/>
+                      <Button Grid.Column="3" Classes="tool" Padding="5,3" Margin="1,0" Command="{Binding MoveUpCommand}" ToolTip.Tip="Monter">
+                        <ctrl:LucideIcon Icon="chevron-up" Size="12"/>
                       </Button>
-                      <Button Grid.Column="3" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding MoveDownCommand}" ToolTip.Tip="Descendre">
-                        <ctrl:LucideIcon Icon="chevron-down" Size="13"/>
+                      <Button Grid.Column="4" Classes="tool" Padding="5,3" Margin="1,0" Command="{Binding MoveDownCommand}" ToolTip.Tip="Descendre">
+                        <ctrl:LucideIcon Icon="chevron-down" Size="12"/>
                       </Button>
-                      <Button Grid.Column="4" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Supprimer">
-                        <ctrl:LucideIcon Icon="x" Size="13"/>
+                      <Button Grid.Column="5" Classes="tool" Padding="5,3" Margin="1,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Supprimer">
+                        <ctrl:LucideIcon Icon="x" Size="12"/>
                       </Button>
                     </Grid>
 

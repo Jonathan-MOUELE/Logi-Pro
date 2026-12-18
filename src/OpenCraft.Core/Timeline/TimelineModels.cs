@@ -231,6 +231,7 @@ public sealed class TimelineClip
     public TextStyleSettings? TextStyle { get; set; }
     public StickerSettings? Sticker { get; set; }
     public ColorGradeSettings ColorGrade { get; set; } = new();
+    public List<ClipFilterNode> Filters { get; set; } = [];
     public List<EffectNode> Effects { get; set; } = [];
     public ClipTransition TransitionIn { get; set; } = new();
     public ClipTransition TransitionOut { get; set; } = new();
@@ -295,6 +296,7 @@ public sealed class TimelineClip
         TextStyle = TextStyle?.Clone(),
         Sticker = Sticker?.Clone(),
         ColorGrade = ColorGrade.Clone(),
+        Filters = Filters.Select(f => f.Clone()).ToList(),
         Effects = Effects.Select(e => e.Clone()).ToList(),
         TransitionIn = TransitionIn.Clone(),
         TransitionOut = TransitionOut.Clone(),

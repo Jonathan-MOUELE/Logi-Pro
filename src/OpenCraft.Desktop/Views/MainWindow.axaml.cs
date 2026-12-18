@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using OpenCraft.Desktop.Controls;
 using OpenCraft.Desktop.Services;
 using OpenCraft.Desktop.ViewModels;
@@ -48,7 +49,11 @@ public partial class MainWindow : Window
     private void OnTitleBarDragPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if (e.Source is Button || e.Source is TextBox || e.Source is ComboBox) return;
+        for (Visual? v = e.Source as Visual; v != null && v != this; v = v.GetVisualParent())
+        {
+            if (v is Button or TextBox or ComboBox or Slider or CheckBox)
+                return;
+        }
         if (e.ClickCount == 2)
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         else

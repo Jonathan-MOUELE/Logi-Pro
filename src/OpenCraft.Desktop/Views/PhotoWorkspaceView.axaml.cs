@@ -37,6 +37,12 @@ public partial class PhotoWorkspaceView : UserControl
                 vm.CommitViewportPhotoLayerTransform(ev.PosX, ev.PosY, ev.ScaleX, ev.ScaleY);
         };
 
+        ViewportControl.CanvasClicked += (_, pt) =>
+        {
+            if (DataContext is StudioViewModel vm)
+                vm.AutoSelectMovablePhotoLayerAtCanvas();
+        };
+
         ViewportControl.AssetDropped += (_, payload) =>
         {
             if (DataContext is StudioViewModel vm) vm.HandleViewportAssetDrop(payload);

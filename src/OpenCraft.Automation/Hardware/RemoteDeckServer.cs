@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -8,14 +10,28 @@ namespace OpenCraft.Automation.Hardware;
 
 public sealed record DeckCommandRequest(string Command, JsonElement? Args);
 
+public sealed record AdaptivePreviewProfile(int JpegQuality, int TargetFps, int MaxWidth);
+
+public sealed record RemoteCompanionTelemetry(int ActiveClients, int MaxClients, long TotalBytesSent, int LockedOutIps, bool LanEnabled);
+
 /// <summary>
-/// Hardened HTTP/JSON Companion Bridge & Installable Android/Mobile PWA Control Deck.
-/// Security features: 6-digit Pairing PIN token (required for LAN clients), strict command allowlist,
-/// 64 KB request body cap, safe CORS (no blind wildcard on POST), and optional LAN Wi-Fi binding with loopback fallback.
+/// Hardened HTTP/JSON Companion Bridge & Installable Android + iOS PWA Control Deck for Logi Pro V9.
+/// Security: constant-time 6-digit Pairing PIN, 5-attempt brute-force lockout (HTTP 429), strict command allowlist,
+/// 64 KB command body cap, chunked authenticated Phone->PC upload (allowlisted media extensions, 2 GB cap, path sanitization),
+/// max 2 concurrent clients, 30s idle auto-drop, and zero-CPU preview pause when 0 clients are connected.
 /// </summary>
 public sealed class RemoteDeckServer : IDisposable
 {
     private const int MaxBodyBytes = 64 * 1024;
+    public const long MaxUploadBytes = 2L * 1024L * 1024L * 1024L; // 2 GB cap
+    public const int MaxFailedPinAttempts = 5;
+    private static readonly TimeSpan PinLockoutDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ClientIdleTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly HashSet<string> AllowedUploadExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".heic", ".webp", ".mp4", ".mov", ".m4v", ".mp3", ".wav", ".m4a", ".aac"
+    };
 
     private static readonly HashSet<string> AllowedRemoteCommands = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -31,14 +47,21 @@ public sealed class RemoteDeckServer : IDisposable
         "timeline.freeze_frame",
         "timeline.toggle_reverse",
         "timeline.seek",
+        "timeline.add_text_clip",
         "project.undo",
         "project.redo",
         "color.toggle_bypass",
         "color.set_primary",
         "color.set_lut",
         "color.reset",
-        "color.auto_balance"
+        "color.auto_balance",
+        "filter.add",
+        "filter.clear_all"
     };
+
+    private readonly ConcurrentDictionary<string, DateTime> _activeClients = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (int Failures, DateTime LockoutUntilUtc)> _pinAttempts = new(StringComparer.OrdinalIgnoreCase);
+    private long _totalBytesSent;
 
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -49,20 +72,126 @@ public sealed class RemoteDeckServer : IDisposable
     public bool LanEnabled { get; private set; }
     public string PairingPin { get; private set; } = "000000";
     public bool RequirePinOnLoopback { get; set; }
+    public int MaxClients { get; set; } = 2;
+    public string? UploadImportFolder { get; set; }
     public string LocalIpAddress { get; private set; } = "127.0.0.1";
     public string BaseUrl => $"http://127.0.0.1:{Port}/";
     public string LanCompanionUrl => LanEnabled
         ? $"http://{LocalIpAddress}:{Port}/?pin={PairingPin}"
         : $"http://127.0.0.1:{Port}/?pin={PairingPin}";
 
+    public bool HasActiveClients
+    {
+        get
+        {
+            PruneIdleClients();
+            return !_activeClients.IsEmpty;
+        }
+    }
+
     public Func<object>? StatusProvider { get; set; }
     public Func<object>? CommandsProvider { get; set; }
     public Func<string, string?, object>? CommandExecutor { get; set; }
     public Func<byte[]?>? PreviewJpegProvider { get; set; }
+    public Func<string?>? LatestExportFileProvider { get; set; }
     public event Action<string>? ActivityLogged;
+    public event Action<string>? MediaReceived;
 
     public static bool IsCommandAllowed(string command) =>
         !string.IsNullOrWhiteSpace(command) && AllowedRemoteCommands.Contains(command.Trim());
+
+    public static bool IsUploadExtensionAllowed(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        string ext = Path.GetExtension(fileName);
+        return !string.IsNullOrWhiteSpace(ext) && AllowedUploadExtensions.Contains(ext);
+    }
+
+    public static string? SanitizeUploadFileName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName)) return null;
+        if (rawName.Contains("..") || rawName.Contains('/') || rawName.Contains('\\') || rawName.Contains('\0'))
+            return null;
+        string clean = Path.GetFileName(rawName.Trim());
+        if (string.IsNullOrWhiteSpace(clean) || !IsUploadExtensionAllowed(clean)) return null;
+        var invalid = Path.GetInvalidFileNameChars();
+        clean = new string(clean.Where(c => !invalid.Contains(c)).ToArray());
+        return string.IsNullOrWhiteSpace(clean) ? null : clean;
+    }
+
+    /// <summary>Pure adaptive quality calculator protecting phone battery and Wi-Fi bandwidth.</summary>
+    public static AdaptivePreviewProfile ComputeAdaptivePreview(double rttMs, int lastPayloadBytes)
+    {
+        if (rttMs > 450 || lastPayloadBytes > 120_000)
+            return new AdaptivePreviewProfile(JpegQuality: 48, TargetFps: 4, MaxWidth: 320);
+        if (rttMs > 220 || lastPayloadBytes > 75_000)
+            return new AdaptivePreviewProfile(JpegQuality: 62, TargetFps: 8, MaxWidth: 420);
+        if (rttMs > 90)
+            return new AdaptivePreviewProfile(JpegQuality: 74, TargetFps: 12, MaxWidth: 480);
+        return new AdaptivePreviewProfile(JpegQuality: 84, TargetFps: 15, MaxWidth: 560);
+    }
+
+    public bool VerifyPinWithLockout(string clientKey, string? providedPin, out bool isLockedOut)
+    {
+        isLockedOut = false;
+        var now = DateTime.UtcNow;
+        if (_pinAttempts.TryGetValue(clientKey, out var state) && state.LockoutUntilUtc > now)
+        {
+            isLockedOut = true;
+            return false;
+        }
+
+        bool valid = !string.IsNullOrWhiteSpace(providedPin) && ConstantTimeEquals(providedPin.Trim(), PairingPin);
+        if (valid)
+        {
+            _pinAttempts.TryRemove(clientKey, out _);
+            return true;
+        }
+
+        int fails = (state.LockoutUntilUtc <= now && state.Failures >= MaxFailedPinAttempts ? 0 : state.Failures) + 1;
+        DateTime lockUntil = fails >= MaxFailedPinAttempts ? now + PinLockoutDuration : DateTime.MinValue;
+        _pinAttempts[clientKey] = (fails, lockUntil);
+        isLockedOut = lockUntil > now;
+        return false;
+    }
+
+    public bool TryRegisterClientActivity(string clientKey)
+    {
+        PruneIdleClients();
+        if (_activeClients.ContainsKey(clientKey))
+        {
+            _activeClients[clientKey] = DateTime.UtcNow;
+            return true;
+        }
+        if (_activeClients.Count >= Math.Max(1, MaxClients))
+            return false;
+        _activeClients[clientKey] = DateTime.UtcNow;
+        return true;
+    }
+
+    public void PruneIdleClients(DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? DateTime.UtcNow;
+        foreach (var kv in _activeClients)
+        {
+            if (now - kv.Value > ClientIdleTimeout)
+                _activeClients.TryRemove(kv.Key, out _);
+        }
+    }
+
+    public RemoteCompanionTelemetry GetTelemetry()
+    {
+        PruneIdleClients();
+        int locked = _pinAttempts.Values.Count(v => v.LockoutUntilUtc > DateTime.UtcNow);
+        return new RemoteCompanionTelemetry(_activeClients.Count, MaxClients, Interlocked.Read(ref _totalBytesSent), locked, LanEnabled);
+    }
+
+    private static bool ConstantTimeEquals(string a, string b)
+    {
+        byte[] ba = Encoding.UTF8.GetBytes(a);
+        byte[] bb = Encoding.UTF8.GetBytes(b);
+        return ba.Length == bb.Length && CryptographicOperations.FixedTimeEquals(ba, bb);
+    }
 
     public void Start(int port = 17890, bool allowLan = false, string? pairingPin = null)
     {
@@ -71,6 +200,8 @@ public sealed class RemoteDeckServer : IDisposable
         PairingPin = string.IsNullOrWhiteSpace(pairingPin) ? "482910" : pairingPin.Trim();
         LocalIpAddress = GetPrimaryLocalIpv4() ?? "127.0.0.1";
         LanEnabled = false;
+        _activeClients.Clear();
+        _pinAttempts.Clear();
 
         if (allowLan)
         {
@@ -84,7 +215,6 @@ public sealed class RemoteDeckServer : IDisposable
             }
             catch
             {
-                // Fallback safely to loopback if URLACL / admin privileges are not granted
                 var localListener = new HttpListener();
                 localListener.Prefixes.Add($"http://127.0.0.1:{Port}/");
                 localListener.Start();
@@ -103,8 +233,8 @@ public sealed class RemoteDeckServer : IDisposable
         var ct = _cts.Token;
         _acceptTask = Task.Run(() => AcceptLoopAsync(ct), ct);
         ActivityLogged?.Invoke(LanEnabled
-            ? $"Companion Android LAN actif sur {LanCompanionUrl} (PIN {PairingPin})"
-            : $"Web/Stream Deck local actif sur {BaseUrl} (PIN {PairingPin})");
+            ? $"Companion Android & iOS LAN actif sur {LanCompanionUrl} (PIN {PairingPin})"
+            : $"Companion local actif sur {BaseUrl} (PIN {PairingPin})");
     }
 
     public void Stop()
@@ -115,6 +245,7 @@ public sealed class RemoteDeckServer : IDisposable
         _cts?.Dispose();
         _cts = null;
         _acceptTask = null;
+        _activeClients.Clear();
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
@@ -133,12 +264,14 @@ public sealed class RemoteDeckServer : IDisposable
         }
     }
 
-    private bool IsAuthorized(HttpListenerRequest req)
+    private bool CheckAuth(HttpListenerRequest req, out int failStatus)
     {
+        failStatus = 401;
+        string clientIp = req.RemoteEndPoint?.Address?.ToString() ?? "unknown";
         bool isLoopback = req.RemoteEndPoint?.Address is { } addr && IPAddress.IsLoopback(addr);
+
         if (isLoopback && !RequirePinOnLoopback)
         {
-            // Still verify origin if browser sent a cross-site Origin header to block CSRF from external websites
             string? origin = req.Headers["Origin"];
             if (!string.IsNullOrWhiteSpace(origin) && !IsTrustedLocalOrigin(origin))
                 return false;
@@ -146,8 +279,10 @@ public sealed class RemoteDeckServer : IDisposable
         }
 
         string? token = req.Headers["X-OpenCraft-Token"] ?? req.QueryString["pin"];
-        return !string.IsNullOrWhiteSpace(token) &&
-               string.Equals(token.Trim(), PairingPin, StringComparison.Ordinal);
+        if (VerifyPinWithLockout(clientIp, token, out bool locked))
+            return true;
+        if (locked) failStatus = 429;
+        return false;
     }
 
     private bool IsTrustedLocalOrigin(string origin)
@@ -172,7 +307,7 @@ public sealed class RemoteDeckServer : IDisposable
                 ctx.Response.Headers["Access-Control-Allow-Origin"] = origin;
                 ctx.Response.Headers["Vary"] = "Origin";
             }
-            ctx.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, X-OpenCraft-Token";
+            ctx.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, X-OpenCraft-Token, X-Upload-Filename";
             ctx.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
 
             if (ctx.Request.HttpMethod == "OPTIONS")
@@ -183,13 +318,23 @@ public sealed class RemoteDeckServer : IDisposable
             }
 
             string path = ctx.Request.Url?.AbsolutePath.ToLowerInvariant() ?? "/";
+            string clientKey = ctx.Request.RemoteEndPoint?.Address?.ToString() ?? "local";
 
             if (path == "/manifest.json")
             {
                 await WriteTextAsync(ctx.Response, 200, "application/manifest+json; charset=utf-8", PwaManifestJson);
                 return;
             }
-
+            if (path == "/sw.js")
+            {
+                await WriteTextAsync(ctx.Response, 200, "application/javascript; charset=utf-8", ServiceWorkerJs);
+                return;
+            }
+            if (path == "/apple-touch-icon.png" || path == "/icon.svg")
+            {
+                await WriteTextAsync(ctx.Response, 200, "image/svg+xml; charset=utf-8", AppIconSvg);
+                return;
+            }
             if (path == "/api/guide")
             {
                 await WriteJsonAsync(ctx.Response, 200, BuildStudioGuidePayload());
@@ -198,11 +343,12 @@ public sealed class RemoteDeckServer : IDisposable
 
             if (path == "/api/status")
             {
-                if (!IsAuthorized(ctx.Request))
+                if (!CheckAuth(ctx.Request, out int st))
                 {
-                    await WriteJsonAsync(ctx.Response, 401, new { success = false, message = "PIN d'appairage requis (X-OpenCraft-Token)." });
+                    await WriteJsonAsync(ctx.Response, st, new { success = false, message = st == 429 ? "Trop d'essais PIN — patientez 60 s." : "PIN d'appairage requis (X-OpenCraft-Token)." });
                     return;
                 }
+                TryRegisterClientActivity(clientKey);
                 var payload = StatusProvider?.Invoke() ?? new { status = "ok" };
                 await WriteJsonAsync(ctx.Response, 200, payload);
                 return;
@@ -210,33 +356,94 @@ public sealed class RemoteDeckServer : IDisposable
 
             if (path == "/api/preview.jpg")
             {
-                if (!IsAuthorized(ctx.Request))
-                {
-                    ctx.Response.StatusCode = 401;
-                    ctx.Response.Close();
-                    return;
-                }
+                if (!CheckAuth(ctx.Request, out int st)) { ctx.Response.StatusCode = st; ctx.Response.Close(); return; }
+                if (!TryRegisterClientActivity(clientKey)) { ctx.Response.StatusCode = 503; ctx.Response.Close(); return; }
                 byte[]? jpg = PreviewJpegProvider?.Invoke();
-                if (jpg == null || jpg.Length == 0)
-                {
-                    ctx.Response.StatusCode = 204;
-                    ctx.Response.Close();
-                    return;
-                }
+                if (jpg == null || jpg.Length == 0) { ctx.Response.StatusCode = 204; ctx.Response.Close(); return; }
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "image/jpeg";
                 ctx.Response.Headers["Cache-Control"] = "no-store";
                 ctx.Response.ContentLength64 = jpg.Length;
                 await ctx.Response.OutputStream.WriteAsync(jpg);
+                Interlocked.Add(ref _totalBytesSent, jpg.Length);
                 ctx.Response.Close();
+                return;
+            }
+
+            if (path == "/api/exports/latest")
+            {
+                if (!CheckAuth(ctx.Request, out int st)) { ctx.Response.StatusCode = st; ctx.Response.Close(); return; }
+                string? exportFile = LatestExportFileProvider?.Invoke();
+                if (string.IsNullOrWhiteSpace(exportFile) || !File.Exists(exportFile))
+                {
+                    await WriteJsonAsync(ctx.Response, 404, new { success = false, message = "Aucun fichier exporté pour le moment. Exportez depuis l'onglet Exporter." });
+                    return;
+                }
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/octet-stream";
+                ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"{Path.GetFileName(exportFile)}\"";
+                await using var fs = File.OpenRead(exportFile);
+                ctx.Response.ContentLength64 = fs.Length;
+                await fs.CopyToAsync(ctx.Response.OutputStream);
+                Interlocked.Add(ref _totalBytesSent, fs.Length);
+                ctx.Response.Close();
+                return;
+            }
+
+            if (path == "/api/upload" && ctx.Request.HttpMethod == "POST")
+            {
+                if (!CheckAuth(ctx.Request, out int st))
+                {
+                    await WriteJsonAsync(ctx.Response, st, new { success = false, message = "PIN requis pour envoyer un média." });
+                    return;
+                }
+                string? safeName = SanitizeUploadFileName(ctx.Request.Headers["X-Upload-Filename"] ?? ctx.Request.QueryString["name"]);
+                if (safeName == null)
+                {
+                    await WriteJsonAsync(ctx.Response, 400, new { success = false, message = "Nom de fichier ou extension refusé (jpg/png/heic/webp/mp4/mov/mp3/wav/m4a uniquement)." });
+                    return;
+                }
+                if (ctx.Request.ContentLength64 > MaxUploadBytes)
+                {
+                    await WriteJsonAsync(ctx.Response, 413, new { success = false, message = "Fichier > 2 Go refusé." });
+                    return;
+                }
+
+                string destDir = !string.IsNullOrWhiteSpace(UploadImportFolder)
+                    ? UploadImportFolder
+                    : Path.Combine(Path.GetTempPath(), "LogiPro_PhoneUploads");
+                Directory.CreateDirectory(destDir);
+
+                string destPath = Path.Combine(destDir, $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeName}");
+                long written = 0;
+                byte[] chunk = new byte[64 * 1024];
+                await using (var fs = File.Create(destPath))
+                {
+                    int n;
+                    while ((n = await ctx.Request.InputStream.ReadAsync(chunk)) > 0)
+                    {
+                        written += n;
+                        if (written > MaxUploadBytes)
+                        {
+                            fs.Close();
+                            try { File.Delete(destPath); } catch { }
+                            await WriteJsonAsync(ctx.Response, 413, new { success = false, message = "Limite 2 Go dépassée." });
+                            return;
+                        }
+                        await fs.WriteAsync(chunk.AsMemory(0, n));
+                    }
+                }
+                ActivityLogged?.Invoke($"Média reçu depuis mobile : {safeName} ({written / 1024} Ko)");
+                MediaReceived?.Invoke(destPath);
+                await WriteJsonAsync(ctx.Response, 200, new { success = true, file = safeName, bytes = written });
                 return;
             }
 
             if (path == "/api/commands")
             {
-                if (!IsAuthorized(ctx.Request))
+                if (!CheckAuth(ctx.Request, out int st))
                 {
-                    await WriteJsonAsync(ctx.Response, 401, new { success = false, message = "PIN requis." });
+                    await WriteJsonAsync(ctx.Response, st, new { success = false, message = "PIN requis." });
                     return;
                 }
                 var payload = CommandsProvider?.Invoke() ?? Array.Empty<object>();
@@ -246,12 +453,11 @@ public sealed class RemoteDeckServer : IDisposable
 
             if (path == "/api/command" && ctx.Request.HttpMethod == "POST")
             {
-                if (!IsAuthorized(ctx.Request))
+                if (!CheckAuth(ctx.Request, out int st))
                 {
-                    await WriteJsonAsync(ctx.Response, 401, new { success = false, message = "Non autorisé : vérifiez le PIN Companion." });
+                    await WriteJsonAsync(ctx.Response, st, new { success = false, message = st == 429 ? "PIN verrouillé 60 s." : "Non autorisé : vérifiez le PIN Companion." });
                     return;
                 }
-
                 if (ctx.Request.ContentLength64 > MaxBodyBytes)
                 {
                     await WriteJsonAsync(ctx.Response, 413, new { success = false, message = "Requête trop volumineuse (>64 Ko)." });
@@ -283,6 +489,7 @@ public sealed class RemoteDeckServer : IDisposable
                     return;
                 }
 
+                TryRegisterClientActivity(clientKey);
                 var result = CommandExecutor?.Invoke(cmd, argsJson) ?? new { success = false, message = "No handler" };
                 ActivityLogged?.Invoke($"Companion API -> {cmd}");
                 await WriteJsonAsync(ctx.Response, 200, result);
@@ -306,14 +513,14 @@ public sealed class RemoteDeckServer : IDisposable
 
     private static object BuildStudioGuidePayload() => new
     {
-        title = "Guide Studio OpenCraft V8",
+        title = "Guide Studio Logi Pro V9",
         steps = new[]
         {
-            new { id = 1, title = "Importer & Organiser", tip = "Glissez vos rushs Nikon/Leica/Samsung/MP4/RAW directement sur V1/V2 ou via Sync Pro (SHA-256 + Proxy 720p auto)." },
-            new { id = 2, title = "Montage Rapide DaVinci", tip = "Espace : Lecture • B : Rasoir • Ctrl+B : Couper • M : Marqueur • Shift+Suppr : Ripple Delete • + Piste : V3/T2/A2 illimités." },
-            new { id = 3, title = "Titres, Stickers & Transitions", tip = "98 polices Google Fonts, 32 presets texte, 32 stickers animés, 106 transitions GPU SkSL et 61 effets vidéo à glisser sur la timeline." },
-            new { id = 4, title = "Couleur, Scopes & IA", tip = "Appliquez une LUT technique N-Log/L-Log/S-Log3, cliquez 'IA Couleur' pour l'analyse auto et vérifiez Parade/Vectorscope." },
-            new { id = 5, title = "Thèmes RGB & Export 4K", tip = "Basculez entre Rouge Crimson, Bleu Pro, Vert RGB ou votre couleur RGB perso ; exportez en PNG/JPEG natif ou MP4/MOV via FFmpeg." }
+            new { step = 1, title = "Importer depuis le téléphone", detail = "Envoyez vos photos/vidéos iPhone/Android directement dans le pool média Logi Pro via le bouton Envoyer média." },
+            new { step = 2, title = "Mode Simple & Transitions", detail = "Montez vite sur 3 pistes (Texte, Vidéo, Audio) et glissez les transitions directement entre deux clips." },
+            new { step = 3, title = "Couleur, Grain & 168 Filtres", detail = "Empilez plusieurs filtres avec interrupteur On/Off et ajustez le grain pellicule cinéma 8mm/16mm/35mm." },
+            new { step = 4, title = "Audio & Compositeur Cubes", detail = "Créez vos prods avec 32 Cubes sonores + vos samples perso et envoyez sur la timeline." },
+            new { step = 5, title = "Partage & Export", detail = "Téléchargez le dernier export sur votre téléphone via le lien Wi-Fi sécurisé par PIN." }
         }
     };
 
@@ -321,12 +528,11 @@ public sealed class RemoteDeckServer : IDisposable
     {
         try
         {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (nic.OperationalStatus != OperationalStatus.Up ||
-                    nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-                    continue;
-                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ua.Address))
                         return ua.Address.ToString();
@@ -337,13 +543,13 @@ public sealed class RemoteDeckServer : IDisposable
         return null;
     }
 
-    private static async Task WriteJsonAsync(HttpListenerResponse resp, int statusCode, object obj)
-        => await WriteTextAsync(resp, statusCode, "application/json; charset=utf-8", JsonSerializer.Serialize(obj));
+    private static async Task WriteJsonAsync(HttpListenerResponse resp, int status, object payload) =>
+        await WriteTextAsync(resp, status, "application/json; charset=utf-8", JsonSerializer.Serialize(payload));
 
-    private static async Task WriteTextAsync(HttpListenerResponse resp, int statusCode, string contentType, string text)
+    private static async Task WriteTextAsync(HttpListenerResponse resp, int status, string contentType, string text)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(text);
-        resp.StatusCode = statusCode;
+        resp.StatusCode = status;
         resp.ContentType = contentType;
         resp.ContentLength64 = bytes.Length;
         await resp.OutputStream.WriteAsync(bytes);
@@ -354,160 +560,165 @@ public sealed class RemoteDeckServer : IDisposable
 
     private const string PwaManifestJson = """
 {
-  "name": "OpenCraft Studio Companion",
-  "short_name": "OpenCraft",
+  "name": "Logi Pro Companion (Android & iOS)",
+  "short_name": "Logi Pro",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#08090D",
+  "background_color": "#0A0B0F",
   "theme_color": "#FF2D46",
-  "description": "Télécommande Android & Guide Studio temps réel pour OpenCraft Studio V8"
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }
+""";
+
+    private const string ServiceWorkerJs = """
+self.addEventListener('install', e => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+""";
+
+    private const string AppIconSvg = """
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#0B0D14"/><rect x="12" y="12" width="104" height="104" rx="22" fill="#FF2D46"/><polygon points="50,38 96,64 50,90" fill="#FFFFFF"/></svg>
 """;
 
     private const string MobileCompanionHtml = """
 <!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<html lang="fr"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
 <meta name="theme-color" content="#FF2D46"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Logi Pro"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
 <link rel="manifest" href="/manifest.json"/>
-<title>OpenCraft Companion — Pro Control Deck &amp; Android</title>
+<title>Logi Pro — Pro Control Deck (Android & iOS)</title>
 <style>
-  :root { --accent:#FF2D46; --bg:#08090D; --panel:#12151F; --border:#252B3C; --txt:#F1F5F9; --muted:#94A3B8; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:var(--bg); color:var(--txt); font-family:Inter,system-ui,-apple-system,sans-serif; padding:14px 14px 72px; }
-  header { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
-  h1 { margin:0; font-size:16px; letter-spacing:.3px; }
-  .pill { background:var(--accent); color:#fff; font-size:11px; font-weight:700; padding:3px 9px; border-radius:999px; }
-  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:12px; margin-bottom:12px; }
-  .preview { width:100%; aspect-ratio:16/9; background:#050608; border-radius:10px; object-fit:contain; border:1px solid var(--border); display:block; }
-  #tc { font-family:ui-monospace,monospace; font-size:24px; font-weight:800; color:var(--accent); text-align:center; margin:8px 0 4px; }
-  .tabs { display:flex; gap:6px; margin-bottom:12px; }
-  .tabs button { flex:1; padding:10px 6px; border-radius:10px; background:var(--panel); color:var(--muted); border:1px solid var(--border); font-weight:600; font-size:12px; }
-  .tabs button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:9px; }
-  .btn { background:#181C29; color:#F8FAFC; border:1px solid #2A3147; border-radius:12px; padding:14px 10px; font-size:13px; font-weight:600; cursor:pointer; }
-  .btn:active { transform:scale(.97); border-color:var(--accent); }
-  .btn.pri { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:10px 0; font-size:12.5px; }
-  input[type=range] { flex:1; accent-color:var(--accent); }
-  input[type=text] { background:#0B0D14; color:#fff; border:1px solid var(--border); border-radius:8px; padding:8px 10px; width:120px; text-align:center; font-family:monospace; font-size:14px; }
-  .step { border-left:3px solid var(--accent); padding:6px 10px; margin:8px 0; background:#0E111A; border-radius:0 8px 8px 0; }
-  .step b { display:block; font-size:13px; margin-bottom:3px; }
-  .step span { font-size:12px; color:var(--muted); }
-  .hidden { display:none; }
-  .swatch-row { display:flex; gap:8px; margin-top:8px; }
-  .swatch { flex:1; height:34px; border-radius:8px; border:2px solid #fff3; font-weight:700; color:#fff; font-size:11px; }
-</style>
-</head>
-<body>
-  <header>
-    <div><h1>OpenCraft Companion</h1><div style="font-size:11px;color:var(--muted)">Contrôle Android &amp; Guide Studio</div></div>
-    <span class="pill" id="conn">PRÊT</span>
-  </header>
+:root{--acc:#FF2D46;--bg:#090B10;--card:#131620;--brd:#23293A;--txt:#F1F5F9;--mut:#94A3B8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body{margin:0;padding:calc(10px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom));background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:15px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.card{background:var(--card);border:1px solid var(--brd);border-radius:14px;padding:12px;margin-bottom:10px}
+.preview{width:100%;aspect-ratio:16/9;background:#050609;border-radius:10px;object-fit:contain;display:block;border:1px solid var(--brd)}
+.row{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button,label.upbtn{background:#1B2030;color:var(--txt);border:1px solid #2A3248;border-radius:11px;padding:12px 8px;font-weight:700;font-size:12.5px;cursor:pointer;text-align:center;display:inline-block}
+button:active,label.upbtn:active{transform:scale(.96);border-color:var(--acc)}
+.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.sec{font-size:10.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--mut);margin:0 0 8px;font-weight:700}
+input[type=text],input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=text]{background:#0B0E16;border:1px solid var(--brd);color:#fff;border-radius:9px;padding:9px;font-size:13px}
+.pill{font-size:11px;padding:4px 9px;border-radius:999px;background:#1C2233;color:var(--mut);border:1px solid var(--brd)}
+.swatch{width:26px;height:26px;border-radius:50%;border:2px solid #fff4;padding:0}
+.step{padding:8px 10px;background:#0F121B;border-radius:9px;border:1px solid #202638;margin-bottom:6px;font-size:12px}
+</style></head><body>
+<div class="hdr">
+  <div class="brand"><span class="dot"></span>Logi Pro Companion</div>
+  <span id="meta" class="pill">Connexion...</span>
+</div>
 
-  <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-    <span style="font-size:12px;color:var(--muted)">PIN d'appairage LAN</span>
-    <input id="pinInput" type="text" placeholder="6 chiffres"/>
+<div class="card">
+  <img id="pv" class="preview" alt="Aperçu temps réel Logi Pro"/>
+  <div class="row" style="justify-content:space-between">
+    <span id="tc" style="font-family:ui-monospace,monospace;font-weight:700;color:var(--acc);font-size:14px">00:00:00:00</span>
+    <span id="bw" class="pill">Adaptatif</span>
   </div>
+</div>
 
-  <div class="tabs">
-    <button id="t-deck" class="active" onclick="showTab('deck')">Montage</button>
-    <button id="t-color" onclick="showTab('color')">Couleur</button>
-    <button id="t-guide" onclick="showTab('guide')">Guide IA</button>
+<div class="card">
+  <div class="sec">Transport & Montage</div>
+  <div class="grid">
+    <button onclick="go('ui.step_back')">Image -1</button>
+    <button class="pri" onclick="go('ui.toggle_play')">Lecture / Pause</button>
+    <button onclick="go('ui.step_forward')">Image +1</button>
+    <button onclick="go('timeline.split_clip')">Couper</button>
+    <button onclick="go('timeline.add_marker',{label:'Mobile'})">Marqueur</button>
+    <button onclick="go('timeline.duplicate_clip')">Dupliquer</button>
+    <button onclick="go('project.undo')">Annuler</button>
+    <button onclick="go('project.redo')">Rétablir</button>
+    <button onclick="go('timeline.freeze_frame')">Freeze</button>
   </div>
+</div>
 
-  <div id="p-deck">
-    <div class="card">
-      <img id="prev" class="preview" alt="Aperçu direct"/>
-      <div id="tc">00:00:00:00</div>
-    </div>
-    <div class="grid">
-      <button class="btn pri" onclick="cmd('ui.toggle_play')">Lecture / Pause</button>
-      <button class="btn" onclick="cmd('timeline.split_clip')">Couper (Ctrl+B)</button>
-      <button class="btn" onclick="cmd('ui.step_back')">Image -1</button>
-      <button class="btn" onclick="cmd('ui.step_forward')">Image +1</button>
-      <button class="btn" onclick="cmd('timeline.add_marker',{label:'Mobile'})">Marqueur (M)</button>
-      <button class="btn" onclick="cmd('timeline.add_track',{kind:'Video'})">+ Piste Vidéo</button>
-      <button class="btn" onclick="cmd('project.undo')">Annuler</button>
-      <button class="btn" onclick="cmd('project.redo')">Rétablir</button>
-      <button class="btn" onclick="cmd('timeline.freeze_frame')">Freeze Frame</button>
-      <button class="btn" onclick="cmd('timeline.toggle_reverse')">Inverser</button>
-    </div>
+<div class="card">
+  <div class="sec">Téléphone vers PC (Android & iOS)</div>
+  <div class="row">
+    <label class="upbtn pri" style="flex:1">Envoyer Photo / Vidéo / Audio au PC
+      <input id="upf" type="file" accept="image/*,video/*,audio/*" style="display:none" onchange="uploadFile(this.files[0])"/>
+    </label>
+    <button onclick="downloadLatest()">Récupérer Export</button>
   </div>
+  <div id="upst" style="font-size:11.5px;color:var(--mut);margin-top:6px">Transfert direct Wi-Fi local (zéro cloud, 2 Go max).</div>
+</div>
 
-  <div id="p-color" class="hidden">
-    <div class="card">
-      <div class="row"><label>Exposition</label><input type="range" min="-2" max="2" step="0.05" value="0" onchange="cmd('color.set_primary',{target:'clip',exposure:parseFloat(this.value)})"/></div>
-      <div class="row"><label>Contraste</label><input type="range" min="-0.8" max="0.8" step="0.05" value="0" onchange="cmd('color.set_primary',{target:'clip',contrast:parseFloat(this.value)})"/></div>
-      <div class="row"><label>Température</label><input type="range" min="-80" max="80" step="2" value="0" onchange="cmd('color.set_primary',{target:'clip',temperature:parseFloat(this.value)})"/></div>
-      <div class="row"><label>Saturation</label><input type="range" min="0" max="2" step="0.05" value="1" onchange="cmd('color.set_primary',{target:'clip',saturation:parseFloat(this.value)})"/></div>
-      <div class="grid" style="margin-top:10px">
-        <button class="btn pri" onclick="cmd('color.auto_balance')">IA Auto-Balance</button>
-        <button class="btn" onclick="cmd('color.toggle_bypass')">Bypass Avant/Après</button>
-        <button class="btn" onclick="cmd('color.set_lut',{lutId:'builtin:kodak_2383',intensity:0.85})">Kodak 2383</button>
-        <button class="btn" onclick="cmd('color.set_lut',{lutId:'builtin:nikon_nlog_rec709',intensity:1.0})">Nikon N-Log</button>
-        <button class="btn" onclick="cmd('color.set_lut',{lutId:'builtin:leica_llog_rec709',intensity:1.0})">Leica L-Log</button>
-        <button class="btn" onclick="cmd('color.set_lut',{lutId:'builtin:samsung_log_rec709',intensity:1.0})">Samsung Log</button>
-      </div>
-    </div>
-    <div class="card">
-      <div style="font-size:12px;color:var(--muted);font-weight:700">THÈME STUDIO PC</div>
-      <div class="swatch-row">
-        <button class="swatch" style="background:#FF2D46" onclick="cmd('ui.set_theme',{preset:'Crimson'})">ROUGE</button>
-        <button class="swatch" style="background:#2D8CFF" onclick="cmd('ui.set_theme',{preset:'CyberBlue'})">BLEU</button>
-        <button class="swatch" style="background:#10E88A;color:#080B0E" onclick="cmd('ui.set_theme',{preset:'EmeraldRgb'})">VERT RGB</button>
-        <button class="swatch" style="background:#00D1E0;color:#080B0E" onclick="cmd('ui.set_theme',{preset:'NeonCyan'})">CYAN</button>
-      </div>
-    </div>
+<div class="card">
+  <div class="sec">Couleur & Thème Studio</div>
+  <div class="row" style="margin-bottom:8px">
+    <span style="font-size:11.5px;width:72px">Exposition</span>
+    <input type="range" min="-2" max="2" step="0.1" value="0" onchange="go('color.set_primary',{target:'clip',exposure:parseFloat(this.value)})"/>
   </div>
+  <div class="row" style="margin-bottom:8px">
+    <span style="font-size:11.5px;width:72px">Saturation</span>
+    <input type="range" min="0" max="2" step="0.05" value="1" onchange="go('color.set_primary',{target:'clip',saturation:parseFloat(this.value)})"/>
+  </div>
+  <div class="grid">
+    <button onclick="go('color.auto_balance',{target:'clip'})">Auto Couleur</button>
+    <button onclick="go('color.toggle_bypass',{target:'clip'})">Avant/Après</button>
+    <button onclick="go('color.reset',{target:'clip'})">Reset Couleur</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="swatch" style="background:#FF2D46" onclick="setTheme('Crimson','#FF2D46')"></button>
+    <button class="swatch" style="background:#2D8CFF" onclick="setTheme('CyberBlue','#2D8CFF')"></button>
+    <button class="swatch" style="background:#10E88A" onclick="setTheme('EmeraldRgb','#10E88A')"></button>
+    <button class="swatch" style="background:#00D1E0" onclick="setTheme('NeonCyan','#00D1E0')"></button>
+  </div>
+</div>
 
-  <div id="p-guide" class="hidden">
-    <div class="card" id="guideList">Chargement du guide studio...</div>
-  </div>
+<div class="card">
+  <div class="sec">Appairage Sécurisé (PIN 6 chiffres)</div>
+  <div class="row"><input id="pin" type="text" maxlength="6" placeholder="Code PIN" onchange="savePin()"/></div>
+  <div id="guide" style="margin-top:8px"></div>
+</div>
 
 <script>
-  const urlPin = new URLSearchParams(location.search).get('pin') || localStorage.getItem('oc_pin') || '';
-  const pinInput = document.getElementById('pinInput');
-  pinInput.value = urlPin;
-  pinInput.addEventListener('change', () => localStorage.setItem('oc_pin', pinInput.value.trim()));
-  if (urlPin) localStorage.setItem('oc_pin', urlPin);
-
-  function headers() {
-    const h = {'Content-Type':'application/json'};
-    if (pinInput.value.trim()) h['X-OpenCraft-Token'] = pinInput.value.trim();
-    return h;
-  }
-  function showTab(name) {
-    ['deck','color','guide'].forEach(k => {
-      document.getElementById('p-'+k).classList.toggle('hidden', k !== name);
-      document.getElementById('t-'+k).classList.toggle('active', k === name);
-    });
-  }
-  async function cmd(c, a) {
-    const r = await fetch('/api/command', { method:'POST', headers:headers(), body:JSON.stringify({command:c, args:a||null}) });
-    document.getElementById('conn').textContent = r.ok ? 'CONNECTÉ' : ('ERR ' + r.status);
-    refresh();
-  }
-  async function refresh() {
-    try {
-      const r = await fetch('/api/status', { headers:headers() });
-      if (!r.ok) { document.getElementById('conn').textContent = 'PIN ?'; return; }
-      const s = await r.json();
-      document.getElementById('conn').textContent = 'LIVE';
-      if (s.timecode) document.getElementById('tc').textContent = s.timecode;
-      const p = pinInput.value.trim();
-      document.getElementById('prev').src = '/api/preview.jpg?t=' + Date.now() + (p ? '&pin=' + encodeURIComponent(p) : '');
-    } catch { document.getElementById('conn').textContent = 'HORS LIGNE'; }
-  }
-  fetch('/api/guide').then(r=>r.json()).then(g=>{
-    document.getElementById('guideList').innerHTML = g.steps.map(s=>`<div class="step"><b>${s.id}. ${s.title}</b><span>${s.tip}</span></div>`).join('');
-  }).catch(()=>{});
-  setInterval(refresh, 900);
-  refresh();
-</script>
-</body>
-</html>
+if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(()=>{});}
+const qs=new URLSearchParams(location.search);
+let pin=qs.get('pin')||localStorage.getItem('lp_pin')||'';
+if(pin){localStorage.setItem('lp_pin',pin);document.getElementById('pin').value=pin;}
+function savePin(){pin=document.getElementById('pin').value.trim();localStorage.setItem('lp_pin',pin);}
+async function go(command,args){
+  try{
+    const r=await fetch('/api/command',{method:'POST',headers:{'Content-Type':'application/json','X-OpenCraft-Token':pin},body:JSON.stringify({command,args:args||{}})});
+    const j=await r.json();
+    document.getElementById('meta').textContent=j.message||(r.ok?'OK':'PIN requis');
+  }catch{document.getElementById('meta').textContent='Hors ligne';}
+}
+function setTheme(id,hex){document.documentElement.style.setProperty('--acc',hex);go('ui.set_theme',{preset:id});}
+async function uploadFile(file){
+  if(!file)return;
+  const st=document.getElementById('upst');
+  st.textContent='Envoi de '+file.name+'...';
+  try{
+    const r=await fetch('/api/upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-OpenCraft-Token':pin,'X-Upload-Filename':file.name},body:file});
+    const j=await r.json();
+    st.textContent=r.ok?('Importé dans Logi Pro : '+j.file):('Erreur : '+(j.message||r.status));
+  }catch(e){st.textContent='Échec transfert réseau.';}
+}
+function downloadLatest(){window.open('/api/exports/latest?pin='+encodeURIComponent(pin),'_blank');}
+let delayMs=350;
+async function poll(){
+  if(document.hidden){setTimeout(poll,1500);return;}
+  const t0=performance.now();
+  try{
+    const s=await fetch('/api/status',{headers:{'X-OpenCraft-Token':pin}});
+    if(s.ok){const j=await s.json();if(j.timecode)document.getElementById('tc').textContent=j.timecode;document.getElementById('meta').textContent=(j.workspace||'Studio')+' • '+Math.round(performance.now()-t0)+'ms';}
+    const p=await fetch('/api/preview.jpg?t='+Date.now(),{headers:{'X-OpenCraft-Token':pin}});
+    const rtt=performance.now()-t0;
+    if(p.status===200){const b=await p.blob();document.getElementById('pv').src=URL.createObjectURL(b);delayMs=rtt>350?800:rtt>160?450:250;document.getElementById('bw').textContent=Math.round(b.size/1024)+' Ko • '+Math.round(rtt)+'ms';}
+  }catch{}
+  setTimeout(poll,delayMs);
+}
+fetch('/api/guide').then(r=>r.json()).then(g=>{document.getElementById('guide').innerHTML=g.steps.map(s=>`<div class="step"><b>${s.step}. ${s.title}</b><br/><span style="color:#94A3B8">${s.detail}</span></div>`).join('');}).catch(()=>{});
+poll();
+</script></body></html>
 """;
 }

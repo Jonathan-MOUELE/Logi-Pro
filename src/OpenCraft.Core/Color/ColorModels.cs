@@ -280,16 +280,74 @@ public sealed class ColorGradeSettings
     ];
     public HslQualifier Qualifier { get; set; } = new();
 
-    // Film / Look Finishing
+    // Film / Look Finishing & Pro Grain Editor (V9, backward-compatible defaults)
     public float VignetteAmount { get; set; }
     public float VignetteFeather { get; set; } = 0.55f;
+    public float VignetteRoundness { get; set; } = 0.5f;
+    public string VignetteColorHex { get; set; } = "#000000";
+
     public float FilmGrainAmount { get; set; }
+    public float FilmGrainSize { get; set; } = 1.0f;
+    public float FilmGrainRoughness { get; set; } = 0.5f;
+    public float FilmGrainShadowWeight { get; set; } = 1.2f;
+    public float FilmGrainMidtoneWeight { get; set; } = 1.0f;
+    public float FilmGrainHighlightWeight { get; set; } = 0.45f;
+    public float FilmGrainChroma { get; set; } = 0.18f;
+    public bool FilmGrainAnimated { get; set; } = true;
+    public string? FilmGrainPreset { get; set; }
+
     public float SharpenAmount { get; set; }
+    public float ClarityAmount { get; set; }
+    public float DehazeAmount { get; set; }
+    public float DenoiseAmount { get; set; }
+    public float BlackFade { get; set; }
     public float HalationAmount { get; set; }
+    public float HalationThreshold { get; set; } = 0.72f;
+    public string HalationTintHex { get; set; } = "#FF3B1F";
+    public float BloomAmount { get; set; }
+    public float BloomThreshold { get; set; } = 0.75f;
+    public float ChromaticAberration { get; set; }
+
+    // Split Toning (Color Wheel driven)
+    public string SplitShadowColorHex { get; set; } = "#1A3A5C";
+    public string SplitHighlightColorHex { get; set; } = "#FFCC88";
+    public float SplitShadowStrength { get; set; }
+    public float SplitHighlightStrength { get; set; }
+    public float SplitBalance { get; set; }
+
+    // 3x3 Channel Mixer (identity = diagonal 1)
+    public float ChannelRR { get; set; } = 1f;
+    public float ChannelRG { get; set; }
+    public float ChannelRB { get; set; }
+    public float ChannelGR { get; set; }
+    public float ChannelGG { get; set; } = 1f;
+    public float ChannelGB { get; set; }
+    public float ChannelBR { get; set; }
+    public float ChannelBG { get; set; }
+    public float ChannelBB { get; set; } = 1f;
+
+    // Multi-Node Serial Corrector (optional secondary/look nodes)
+    public List<ColorGradeNode> SerialNodes { get; set; } = [];
 
     // 3D LUT (.cube)
     public string? LutId { get; set; }
     public float LutIntensity { get; set; } = 1.0f;
+
+    public bool HasProFinishing() =>
+        Math.Abs(FilmGrainAmount) > 1e-4f ||
+        Math.Abs(HalationAmount) > 1e-4f ||
+        Math.Abs(BloomAmount) > 1e-4f ||
+        Math.Abs(ChromaticAberration) > 1e-4f ||
+        Math.Abs(ClarityAmount) > 1e-4f ||
+        Math.Abs(DehazeAmount) > 1e-4f ||
+        Math.Abs(BlackFade) > 1e-4f ||
+        Math.Abs(SplitShadowStrength) > 1e-4f ||
+        Math.Abs(SplitHighlightStrength) > 1e-4f ||
+        Math.Abs(VignetteAmount) > 1e-4f && !string.Equals(VignetteColorHex, "#000000", StringComparison.OrdinalIgnoreCase) ||
+        Math.Abs(ChannelRR - 1f) > 1e-4f || Math.Abs(ChannelRG) > 1e-4f || Math.Abs(ChannelRB) > 1e-4f ||
+        Math.Abs(ChannelGR) > 1e-4f || Math.Abs(ChannelGG - 1f) > 1e-4f || Math.Abs(ChannelGB) > 1e-4f ||
+        Math.Abs(ChannelBR) > 1e-4f || Math.Abs(ChannelBG) > 1e-4f || Math.Abs(ChannelBB - 1f) > 1e-4f ||
+        SerialNodes.Any(n => n.Enabled && !n.IsNeutral());
 
     public bool IsNeutral()
     {
@@ -309,6 +367,7 @@ public sealed class ColorGradeSettings
             Math.Abs(FilmGrainAmount) < 1e-4f &&
             Math.Abs(SharpenAmount) < 1e-4f &&
             Math.Abs(HalationAmount) < 1e-4f &&
+            !HasProFinishing() &&
             string.IsNullOrWhiteSpace(LutId);
 
         bool wheelsNeutral =
@@ -348,9 +407,37 @@ public sealed class ColorGradeSettings
         Qualifier = Qualifier.Clone(),
         VignetteAmount = VignetteAmount,
         VignetteFeather = VignetteFeather,
+        VignetteRoundness = VignetteRoundness,
+        VignetteColorHex = VignetteColorHex,
         FilmGrainAmount = FilmGrainAmount,
+        FilmGrainSize = FilmGrainSize,
+        FilmGrainRoughness = FilmGrainRoughness,
+        FilmGrainShadowWeight = FilmGrainShadowWeight,
+        FilmGrainMidtoneWeight = FilmGrainMidtoneWeight,
+        FilmGrainHighlightWeight = FilmGrainHighlightWeight,
+        FilmGrainChroma = FilmGrainChroma,
+        FilmGrainAnimated = FilmGrainAnimated,
+        FilmGrainPreset = FilmGrainPreset,
         SharpenAmount = SharpenAmount,
+        ClarityAmount = ClarityAmount,
+        DehazeAmount = DehazeAmount,
+        DenoiseAmount = DenoiseAmount,
+        BlackFade = BlackFade,
         HalationAmount = HalationAmount,
+        HalationThreshold = HalationThreshold,
+        HalationTintHex = HalationTintHex,
+        BloomAmount = BloomAmount,
+        BloomThreshold = BloomThreshold,
+        ChromaticAberration = ChromaticAberration,
+        SplitShadowColorHex = SplitShadowColorHex,
+        SplitHighlightColorHex = SplitHighlightColorHex,
+        SplitShadowStrength = SplitShadowStrength,
+        SplitHighlightStrength = SplitHighlightStrength,
+        SplitBalance = SplitBalance,
+        ChannelRR = ChannelRR, ChannelRG = ChannelRG, ChannelRB = ChannelRB,
+        ChannelGR = ChannelGR, ChannelGG = ChannelGG, ChannelGB = ChannelGB,
+        ChannelBR = ChannelBR, ChannelBG = ChannelBG, ChannelBB = ChannelBB,
+        SerialNodes = SerialNodes.Select(n => n.Clone()).ToList(),
         LutId = LutId,
         LutIntensity = LutIntensity
     };
@@ -379,10 +466,76 @@ public sealed class ColorGradeSettings
         Qualifier = fresh.Qualifier;
         VignetteAmount = fresh.VignetteAmount;
         VignetteFeather = fresh.VignetteFeather;
+        VignetteRoundness = fresh.VignetteRoundness;
+        VignetteColorHex = fresh.VignetteColorHex;
         FilmGrainAmount = fresh.FilmGrainAmount;
+        FilmGrainSize = fresh.FilmGrainSize;
+        FilmGrainRoughness = fresh.FilmGrainRoughness;
+        FilmGrainShadowWeight = fresh.FilmGrainShadowWeight;
+        FilmGrainMidtoneWeight = fresh.FilmGrainMidtoneWeight;
+        FilmGrainHighlightWeight = fresh.FilmGrainHighlightWeight;
+        FilmGrainChroma = fresh.FilmGrainChroma;
+        FilmGrainAnimated = fresh.FilmGrainAnimated;
+        FilmGrainPreset = fresh.FilmGrainPreset;
         SharpenAmount = fresh.SharpenAmount;
+        ClarityAmount = fresh.ClarityAmount;
+        DehazeAmount = fresh.DehazeAmount;
+        DenoiseAmount = fresh.DenoiseAmount;
+        BlackFade = fresh.BlackFade;
         HalationAmount = fresh.HalationAmount;
+        HalationThreshold = fresh.HalationThreshold;
+        HalationTintHex = fresh.HalationTintHex;
+        BloomAmount = fresh.BloomAmount;
+        BloomThreshold = fresh.BloomThreshold;
+        ChromaticAberration = fresh.ChromaticAberration;
+        SplitShadowColorHex = fresh.SplitShadowColorHex;
+        SplitHighlightColorHex = fresh.SplitHighlightColorHex;
+        SplitShadowStrength = fresh.SplitShadowStrength;
+        SplitHighlightStrength = fresh.SplitHighlightStrength;
+        SplitBalance = fresh.SplitBalance;
+        ChannelRR = 1f; ChannelRG = 0f; ChannelRB = 0f;
+        ChannelGR = 0f; ChannelGG = 1f; ChannelGB = 0f;
+        ChannelBR = 0f; ChannelBG = 0f; ChannelBB = 1f;
+        SerialNodes = [];
         LutId = fresh.LutId;
         LutIntensity = fresh.LutIntensity;
     }
+}
+
+public sealed class ColorGradeNode
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "Nœud Look";
+    public bool Enabled { get; set; } = true;
+    public float Mix { get; set; } = 1.0f;
+    public float Exposure { get; set; }
+    public float Contrast { get; set; }
+    public float Saturation { get; set; } = 1.0f;
+    public float Temperature { get; set; }
+    public float Tint { get; set; }
+
+    public bool IsNeutral() =>
+        Math.Abs(Exposure) < 1e-4f && Math.Abs(Contrast) < 1e-4f &&
+        Math.Abs(Saturation - 1f) < 1e-4f && Math.Abs(Temperature) < 1e-4f && Math.Abs(Tint) < 1e-4f;
+
+    public ColorGradeNode Clone() => new()
+    {
+        Id = Id, Name = Name, Enabled = Enabled, Mix = Mix,
+        Exposure = Exposure, Contrast = Contrast, Saturation = Saturation, Temperature = Temperature, Tint = Tint
+    };
+}
+
+/// <summary>Stackable filter instance on a timeline clip (with On/Off toggle and Intensity).</summary>
+public sealed class ClipFilterNode
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string FilterId { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+    public float Intensity { get; set; } = 0.85f;
+
+    public ClipFilterNode Clone() => new()
+    {
+        Id = Id, FilterId = FilterId, DisplayName = DisplayName, Enabled = Enabled, Intensity = Intensity
+    };
 }

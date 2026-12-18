@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>OpenCraft Studio</string>
+    <string>Logi Pro</string>
     <key>CFBundleDisplayName</key>
-    <string>OpenCraft Studio</string>
+    <string>Logi Pro (OpenCraft Studio)</string>
     <key>CFBundleIdentifier</key>
     <string>org.opencraft.studio</string>
     <key>CFBundleVersion</key>
-    <string>1.0.0</string>
+    <string>9.0.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>9.0.0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>

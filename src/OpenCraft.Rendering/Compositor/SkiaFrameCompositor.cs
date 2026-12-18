@@ -22,6 +22,15 @@ public sealed class SkiaFrameCompositor
     private readonly object _assetLock = new();
     private readonly Dictionary<string, SKImage> _imageCache = new(StringComparer.OrdinalIgnoreCase);
 
+    public void ClearImageCache()
+    {
+        lock (_imageCache)
+        {
+            foreach (var img in _imageCache.Values) img.Dispose();
+            _imageCache.Clear();
+        }
+    }
+
     public static (int Width, int Height) GetPreviewDimensions(TimelineModel timeline)
     {
         int w = Math.Max(16, timeline.Width);
@@ -80,7 +89,7 @@ public sealed class SkiaFrameCompositor
                     if (!bypassGrade)
                     {
                         using var snapshot = surface.Snapshot();
-                        using var graded = ApplyColorGradeAndEffects(snapshot, clip.ColorGrade, clip.Effects, timeSeconds, bypassGrade);
+                        using var graded = ApplyColorGradeAndEffects(snapshot, clip.ColorGrade, clip.Effects, timeSeconds, bypassGrade, clip.Filters);
                         canvas.Clear(SKColors.Black);
                         canvas.DrawImage(graded, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear));
                     }
@@ -124,7 +133,7 @@ public sealed class SkiaFrameCompositor
                 using var rawFrame = ResolveAssetFrame(asset, w, h, sourceTime);
                 if (rawFrame == null) continue;
 
-                using var gradedFrame = ApplyColorGradeAndEffects(rawFrame, clip.ColorGrade, clip.Effects, timeSeconds, bypassGrade);
+                using var gradedFrame = ApplyColorGradeAndEffects(rawFrame, clip.ColorGrade, clip.Effects, timeSeconds, bypassGrade, clip.Filters);
 
                 // Check for True Dual-Clip Transition against previous clip on same track or track below
                 using var bgSnapshot = surface.Snapshot();
@@ -255,9 +264,11 @@ public sealed class SkiaFrameCompositor
         ColorGradeSettings grade,
         IReadOnlyList<EffectNode> effects,
         double timeSeconds,
-        bool bypassGrade = false)
+        bool bypassGrade = false,
+        IReadOnlyList<ClipFilterNode>? filters = null)
     {
-        if (bypassGrade || (grade.IsNeutral() && !effects.Any(e => e.Enabled)))
+        bool hasActiveFilters = filters != null && filters.Any(f => f.Enabled && f.Intensity > 0.001f);
+        if (bypassGrade || (grade.IsNeutral() && !effects.Any(e => e.Enabled) && !hasActiveFilters))
             return CloneSkImage(input);
 
         SKImage current = CloneSkImage(input);
@@ -269,6 +280,29 @@ public sealed class SkiaFrameCompositor
             current = next;
         }
 
+        // Stackable Pro Filters (multiple filters per clip with Enabled + Intensity blend)
+        if (hasActiveFilters && filters != null)
+        {
+            foreach (var flt in filters)
+            {
+                if (!flt.Enabled || flt.Intensity <= 0.001f) continue;
+                var preset = ProFilterCatalog.FindById(flt.FilterId);
+                if (preset == null) continue;
+                using var filtered = ApplyColorGrade(current, preset.Grade, timeSeconds);
+                if (flt.Intensity >= 0.995f)
+                {
+                    current.Dispose();
+                    current = CloneSkImage(filtered);
+                }
+                else
+                {
+                    var blended = BlendImagesByOpacity(current, filtered, Math.Clamp(flt.Intensity, 0f, 1f));
+                    current.Dispose();
+                    current = blended;
+                }
+            }
+        }
+
         foreach (var fx in effects)
         {
             if (!fx.Enabled) continue;
@@ -278,6 +312,16 @@ public sealed class SkiaFrameCompositor
         }
 
         return current;
+    }
+
+    private static SKImage BlendImagesByOpacity(SKImage baseImg, SKImage overlayImg, float alpha)
+    {
+        var info = new SKImageInfo(baseImg.Width, baseImg.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var surface = SKSurface.Create(info);
+        surface.Canvas.DrawImage(baseImg, 0, 0);
+        using var p = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Clamp(alpha * 255f, 0, 255)) };
+        surface.Canvas.DrawImage(overlayImg, 0, 0, new SKSamplingOptions(SKFilterMode.Linear), p);
+        return surface.Snapshot();
     }
 
     public SKImage ApplyColorGrade(SKImage input, ColorGradeSettings grade, double timeSeconds)
@@ -337,13 +381,101 @@ public sealed class SkiaFrameCompositor
 
         uniforms["u_lutSize"] = lut3d != null ? (float)lut3d.Size : 1f;
         uniforms["u_lutIntensity"] = lut3d != null ? grade.LutIntensity : 0f;
-        uniforms["u_vignetteAmount"] = grade.VignetteAmount;
+        bool proFin = grade.HasProFinishing();
+        uniforms["u_vignetteAmount"] = proFin ? 0f : grade.VignetteAmount;
         uniforms["u_vignetteFeather"] = grade.VignetteFeather;
-        uniforms["u_grainAmount"] = grade.FilmGrainAmount;
+        uniforms["u_grainAmount"] = proFin ? 0f : grade.FilmGrainAmount;
         uniforms["u_time"] = (float)timeSeconds;
 
         using var runtimeShader = effect.ToShader(uniforms, children);
-        return RenderShaderToNewImage(runtimeShader, w, h);
+        var current = RenderShaderToNewImage(runtimeShader, w, h);
+
+        // Apply Serial Secondary / Look Color Nodes
+        if (grade.SerialNodes is { Count: > 0 })
+        {
+            foreach (var node in grade.SerialNodes)
+            {
+                if (!node.Enabled || node.IsNeutral() || node.Mix <= 0.001f) continue;
+                var nodeGrade = new ColorGradeSettings
+                {
+                    Exposure = node.Exposure,
+                    Contrast = node.Contrast,
+                    Saturation = node.Saturation,
+                    Temperature = node.Temperature,
+                    Tint = node.Tint
+                };
+                using var nodeImg = ApplyColorGrade(current, nodeGrade, timeSeconds);
+                var blended = node.Mix >= 0.995f ? CloneSkImage(nodeImg) : BlendImagesByOpacity(current, nodeImg, node.Mix);
+                current.Dispose();
+                current = blended;
+            }
+        }
+
+        // Apply Pro Finishing Pass (Grain Editor, Halation, Bloom, Chromatic Aberration, Split Toning, Channel Mixer, Vignette)
+        if (proFin)
+        {
+            var next = ApplyProLookFinishing(current, grade, timeSeconds);
+            current.Dispose();
+            current = next;
+        }
+
+        if (grade.SharpenAmount > 0.005f)
+        {
+            var sharpNode = new EffectNode { Type = EffectType.UnsharpMask, Enabled = true, Parameters = new() { ["amount"] = grade.SharpenAmount, ["radius"] = 1.4f } };
+            var next = ApplySingleEffect(current, sharpNode, timeSeconds);
+            current.Dispose();
+            current = next;
+        }
+
+        return current;
+    }
+
+    private static float[] ParseHexRgb01(string? hex, float defR, float defG, float defB)
+    {
+        if (!string.IsNullOrWhiteSpace(hex) && SKColor.TryParse(hex.Trim(), out var c))
+            return [c.Red / 255f, c.Green / 255f, c.Blue / 255f];
+        return [defR, defG, defB];
+    }
+
+    private static SKImage ApplyProLookFinishing(SKImage input, ColorGradeSettings grade, double timeSeconds)
+    {
+        int w = input.Width, h = input.Height;
+        var effect = SkslShaders.GetEffect(SkslShaders.ProLookFinishingKey);
+        using var imgShader = input.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear));
+        var children = new SKRuntimeEffectChildren(effect) { ["u_image"] = imgShader };
+        var u = new SKRuntimeEffectUniforms(effect)
+        {
+            ["u_resolution"] = new[] { (float)w, (float)h },
+            ["u_time"] = grade.FilmGrainAnimated ? (float)timeSeconds : 1.0f,
+            ["u_grainAmount"] = grade.FilmGrainAmount,
+            ["u_grainSize"] = Math.Clamp(grade.FilmGrainSize, 0.5f, 4.0f),
+            ["u_grainRough"] = Math.Clamp(grade.FilmGrainRoughness, 0f, 1f),
+            ["u_grainWeights"] = new[] { grade.FilmGrainShadowWeight, grade.FilmGrainMidtoneWeight, grade.FilmGrainHighlightWeight },
+            ["u_grainChroma"] = Math.Clamp(grade.FilmGrainChroma, 0f, 1f),
+            ["u_halationAmt"] = grade.HalationAmount,
+            ["u_halationThresh"] = Math.Clamp(grade.HalationThreshold, 0.3f, 0.98f),
+            ["u_halationTint"] = ParseHexRgb01(grade.HalationTintHex, 1f, 0.23f, 0.12f),
+            ["u_bloomAmt"] = grade.BloomAmount,
+            ["u_bloomThresh"] = Math.Clamp(grade.BloomThreshold, 0.3f, 0.98f),
+            ["u_chromaAb"] = grade.ChromaticAberration,
+            ["u_clarity"] = grade.ClarityAmount,
+            ["u_dehaze"] = grade.DehazeAmount,
+            ["u_blackFade"] = Math.Clamp(grade.BlackFade, 0f, 0.45f),
+            ["u_vigAmt"] = grade.VignetteAmount,
+            ["u_vigFeather"] = Math.Clamp(grade.VignetteFeather, 0.05f, 0.95f),
+            ["u_vigRound"] = Math.Clamp(grade.VignetteRoundness, 0f, 1f),
+            ["u_vigColor"] = ParseHexRgb01(grade.VignetteColorHex, 0f, 0f, 0f),
+            ["u_splitShadowCol"] = ParseHexRgb01(grade.SplitShadowColorHex, 0.10f, 0.23f, 0.36f),
+            ["u_splitHighCol"] = ParseHexRgb01(grade.SplitHighlightColorHex, 1.0f, 0.80f, 0.53f),
+            ["u_splitShadowStr"] = Math.Clamp(grade.SplitShadowStrength, 0f, 1f),
+            ["u_splitHighStr"] = Math.Clamp(grade.SplitHighlightStrength, 0f, 1f),
+            ["u_splitBal"] = Math.Clamp(grade.SplitBalance, -1f, 1f),
+            ["u_chR"] = new[] { grade.ChannelRR, grade.ChannelRG, grade.ChannelRB },
+            ["u_chG"] = new[] { grade.ChannelGR, grade.ChannelGG, grade.ChannelGB },
+            ["u_chB"] = new[] { grade.ChannelBR, grade.ChannelBG, grade.ChannelBB }
+        };
+        using var shader = effect.ToShader(u, children);
+        return RenderShaderToNewImage(shader, w, h);
     }
 
     public static SKImage ApplySingleEffect(SKImage input, EffectNode fx, double timeSeconds)
@@ -566,7 +698,7 @@ public sealed class SkiaFrameCompositor
                 using var prevRaw = ResolveAssetFrame(prevAsset, w, h, prevSourceTime);
                 if (prevRaw != null)
                 {
-                    using var prevGraded = ApplyColorGradeAndEffects(prevRaw, prevClip.ColorGrade, prevClip.Effects, timelineTime, bypassGrade);
+                    using var prevGraded = ApplyColorGradeAndEffects(prevRaw, prevClip.ColorGrade, prevClip.Effects, timelineTime, bypassGrade, prevClip.Filters);
                     return RenderTransitionBlend(prevGraded, input, clip.TransitionIn.Type, progress, w, h);
                 }
             }

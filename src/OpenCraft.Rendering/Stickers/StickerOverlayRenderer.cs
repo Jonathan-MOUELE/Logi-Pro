@@ -1,4 +1,5 @@
 using OpenCraft.Core.Stickers;
+using OpenCraft.Core.Workspace;
 using OpenCraft.Rendering.Compositor;
 using OpenCraft.Rendering.Text;
 using SkiaSharp;
@@ -6,10 +7,34 @@ using SkiaSharp;
 namespace OpenCraft.Rendering.Stickers;
 
 /// <summary>
-/// Renders all 32 crisp procedural vector stickers, social CTA badges, camera HUDs, callouts, and TV lower-thirds with SkiaSharp.
+/// Renders all 32 procedural animated HUD/vector stickers PLUS 480+ Microsoft Fluent Emoji 3D PNG stickers (MIT) with bounded LRU decode caching.
 /// </summary>
 public static class StickerOverlayRenderer
 {
+    private static readonly BoundedLruCache<string, SKImage> ImageCache = new(64, StringComparer.OrdinalIgnoreCase);
+
+    public static void ClearCache() => ImageCache.Clear();
+
+    private static SKImage? ResolveStickerImage(StickerSettings sticker)
+    {
+        string? path = sticker.ImageFilePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            if (!string.IsNullOrWhiteSpace(sticker.ImageStickerId))
+            {
+                string file = sticker.ImageStickerId.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                    ? sticker.ImageStickerId
+                    : sticker.ImageStickerId + ".png";
+                string candidate = Path.Combine(AppContext.BaseDirectory, "Presets", "Stickers", file);
+                if (File.Exists(candidate)) path = candidate;
+            }
+        }
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        if (ImageCache.TryGet(path, out var cached)) return cached;
+        var decoded = SKImage.FromEncodedData(path);
+        if (decoded != null) ImageCache.Set(path, decoded);
+        return decoded;
+    }
     public static void DrawSticker(
         SKCanvas canvas,
         StickerSettings sticker,
@@ -50,6 +75,26 @@ public static class StickerOverlayRenderer
         string lbl = string.IsNullOrWhiteSpace(sticker.Label)
             ? (StickerCatalog.Items.FirstOrDefault(i => i.Kind == sticker.Kind)?.DefaultLabel ?? "")
             : sticker.Label;
+
+        if (sticker.Kind == StickerKind.CustomImage || !string.IsNullOrWhiteSpace(sticker.ImageFilePath))
+        {
+            var img = ResolveStickerImage(sticker);
+            if (img != null)
+            {
+                canvas.Scale(pulse, pulse);
+                const float size = 240f;
+                var dst = new SKRect(-size * 0.5f, -size * 0.5f, size * 0.5f, size * 0.5f);
+                using var imgPaint = new SKPaint
+                {
+                    Color = new SKColor(255, 255, 255, (byte)(255 * alpha)),
+                    IsAntialias = true,
+                    ImageFilter = SKImageFilter.CreateDropShadow(0, 6, 10, 10, new SKColor(0, 0, 0, (byte)(110 * alpha)))
+                };
+                canvas.DrawImage(img, dst, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), imgPaint);
+            }
+            canvas.Restore();
+            return;
+        }
 
         switch (sticker.Kind)
         {

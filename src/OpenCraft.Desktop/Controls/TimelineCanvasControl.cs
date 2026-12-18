@@ -47,6 +47,7 @@ public sealed class TimelineCanvasControl : Control
     private const float TrackHeight = 36f;
     private const float TrackGap = 3f;
 
+    private TimelineModel? _rawTimeline;
     private TimelineModel? _timeline;
     private List<MediaAsset> _mediaBin = [];
     private double _scrollOffsetSeconds;
@@ -92,6 +93,15 @@ public sealed class TimelineCanvasControl : Control
     public static readonly StyledProperty<bool> SnapEnabledProperty =
         AvaloniaProperty.Register<TimelineCanvasControl, bool>(nameof(SnapEnabled), true);
 
+    public static readonly StyledProperty<bool> IsSimpleModeProperty =
+        AvaloniaProperty.Register<TimelineCanvasControl, bool>(nameof(IsSimpleMode), true);
+
+    public bool IsSimpleMode
+    {
+        get => GetValue(IsSimpleModeProperty);
+        set => SetValue(IsSimpleModeProperty, value);
+    }
+
     public TimelineToolMode ToolMode
     {
         get => GetValue(ToolModeProperty);
@@ -123,7 +133,13 @@ public sealed class TimelineCanvasControl : Control
 
     static TimelineCanvasControl()
     {
-        AffectsRender<TimelineCanvasControl>(ZoomLevelProperty, SnapEnabledProperty, ToolModeProperty);
+        AffectsRender<TimelineCanvasControl>(ZoomLevelProperty, SnapEnabledProperty, ToolModeProperty, IsSimpleModeProperty);
+        IsSimpleModeProperty.Changed.AddClassHandler<TimelineCanvasControl>((ctrl, _) =>
+        {
+            ctrl.RebuildProjectedTimeline();
+            ctrl.ClampVerticalScroll();
+            ctrl.InvalidateVisual();
+        });
     }
 
     public TimelineCanvasControl()
@@ -139,7 +155,8 @@ public sealed class TimelineCanvasControl : Control
     public void UpdateTimeline(TimelineModel timeline, IReadOnlyList<MediaAsset> mediaBin)
     {
         bool addedTrack = _lastTrackCount > 0 && timeline.Tracks.Count > _lastTrackCount;
-        _timeline = timeline;
+        _rawTimeline = timeline;
+        RebuildProjectedTimeline();
         _mediaBin = [.. mediaBin];
         _lastTrackCount = timeline.Tracks.Count;
 
@@ -150,6 +167,39 @@ public sealed class TimelineCanvasControl : Control
 
         EnsureFilmstripThumbnails();
         InvalidateVisual();
+    }
+
+    private void RebuildProjectedTimeline()
+    {
+        if (_rawTimeline == null) { _timeline = null; return; }
+        if (!IsSimpleMode)
+        {
+            _timeline = _rawTimeline;
+            return;
+        }
+
+        // Mode Simple CapCut: display primary T1 + V1 + A1 plus any track that already contains clips
+        var picked = new List<TimelineTrack>(4);
+        var seenKind = new HashSet<TrackKind>();
+        foreach (var tr in _rawTimeline.Tracks)
+        {
+            bool isPrimaryEssential = (tr.Kind is TrackKind.Text or TrackKind.Video or TrackKind.Audio) && seenKind.Add(tr.Kind);
+            if (isPrimaryEssential || tr.Clips.Count > 0)
+                picked.Add(tr);
+        }
+        if (picked.Count == 0) picked.AddRange(_rawTimeline.Tracks);
+
+        _timeline = new TimelineModel
+        {
+            Width = _rawTimeline.Width,
+            Height = _rawTimeline.Height,
+            Fps = _rawTimeline.Fps,
+            AspectRatio = _rawTimeline.AspectRatio,
+            PlayheadSeconds = _rawTimeline.PlayheadSeconds,
+            SelectedClipId = _rawTimeline.SelectedClipId,
+            Tracks = picked,
+            Markers = _rawTimeline.Markers
+        };
     }
 
     public void ScrollToBottom()
@@ -304,6 +354,33 @@ public sealed class TimelineCanvasControl : Control
         }
 
         string? targetClipId = targetsClip ? (hitClip?.Id ?? _timeline.SelectedClipId) : null;
+        if (payload.Kind == StudioDragKind.Transition && hitClip == null)
+        {
+            // CapCut-style seam snapping: find nearest video clip edge on the hovered or main video track
+            var vTrack = (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count && _timeline.Tracks[trackIdx].Kind == TrackKind.Video)
+                ? _timeline.Tracks[trackIdx]
+                : _timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Video && t.Clips.Count > 0);
+            if (vTrack != null && vTrack.Clips.Count > 0)
+            {
+                TimelineClip? bestClip = null;
+                string bestEdge = "in";
+                double bestDist = double.MaxValue;
+                foreach (var c in vTrack.Clips)
+                {
+                    double dIn = Math.Abs(rawSec - c.StartSeconds);
+                    double dOut = Math.Abs(rawSec - c.EndSeconds);
+                    if (dIn < bestDist) { bestDist = dIn; bestClip = c; bestEdge = "in"; }
+                    if (dOut < bestDist) { bestDist = dOut; bestClip = c; bestEdge = "out"; }
+                }
+                if (bestClip != null)
+                {
+                    targetClipId = bestClip.Id;
+                    edge = bestEdge;
+                    snappedSec = bestEdge == "in" ? bestClip.StartSeconds : bestClip.EndSeconds;
+                    _activeSnapSec = snappedSec;
+                }
+            }
+        }
         _dropPreview = new DropPreviewState(payload.Label, payload.Kind, trackIdx, snappedSec, dur, targetClipId, edge);
         InvalidateVisual();
     }
@@ -1093,18 +1170,6 @@ public sealed class TimelineCanvasControl : Control
                 }
             }
 
-            // Transition In / Out indicators
-            if (clip.TransitionIn.Type != TransitionType.None)
-            {
-                using var trPaint = new SKPaint { Color = new SKColor(0, 218, 236, 225), IsAntialias = true };
-                canvas.DrawRoundRect(SKRect.Create(drawX + 2, ty + 21, 9, 13), 2, 2, trPaint);
-            }
-            if (clip.TransitionOut.Type != TransitionType.None && drawW > 22)
-            {
-                using var trPaint = new SKPaint { Color = new SKColor(0, 218, 236, 225), IsAntialias = true };
-                canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 11, ty + 21, 9, 13), 2, 2, trPaint);
-            }
-
             // Live Keyframe Diamonds along bottom strip of clip
             var kfTimes = clip.TransformKeyframes.Values.SelectMany(t => t.Keyframes.Select(k => k.TimeSeconds))
                 .Concat(clip.Effects.SelectMany(fx => fx.Keyframes.Values.SelectMany(t => t.Keyframes.Select(k => k.TimeSeconds))))
@@ -1146,7 +1211,10 @@ public sealed class TimelineCanvasControl : Control
             if (clip.Reversed) tags += " • REV";
             if (clip.SpeedRamp != SpeedRampPreset.Constant) tags += $" • {clip.SpeedRamp}";
             else if (Math.Abs(clip.Speed - 1.0) > 0.02) tags += $" • {clip.Speed:F1}x";
-            if (clip.Effects.Count > 0) tags += $" • {clip.Effects.Count} FX";
+            int activeFx = clip.Effects.Count(e => e.Enabled);
+            int activeFlt = clip.Filters.Count(f => f.Enabled);
+            if (activeFx > 0) tags += $" • {activeFx} FX";
+            if (activeFlt > 0) tags += $" • {activeFlt} FLT";
             if (!string.IsNullOrWhiteSpace(clip.ColorGrade.LutId)) tags += " • LUT";
             canvas.DrawText($"{clip.Name}{tags}", drawX + 8, ty + 14.5f, clipFont, whiteTxt);
 
@@ -1178,10 +1246,40 @@ public sealed class TimelineCanvasControl : Control
 
             if ((selected || hovered) && drawW >= 26)
             {
-                using var handlePaint = new SKPaint { Color = selected ? new SKColor(0, 232, 248) : new SKColor(235, 240, 248, 200), IsAntialias = true };
+                using var handlePaint = new SKPaint { Color = selected ? StudioThemeService.CurrentSkAccent : new SKColor(235, 240, 248, 200), IsAntialias = true };
                 canvas.DrawRoundRect(SKRect.Create(drawX + 1.5f, ty + 12, 3.5f, TrackHeight - 24), 2, 2, handlePaint);
                 canvas.DrawRoundRect(SKRect.Create(drawX + drawW - 5f, ty + 12, 3.5f, TrackHeight - 24), 2, 2, handlePaint);
             }
+
+            // CapCut-style Inline Seam Transition Bowtie Badges (bridging directly across clip junctions on the same track line)
+            if (clip.TransitionIn.Type != TransitionType.None && cx0 >= HeaderWidth - 4 && cx0 <= w + 4)
+                DrawCapCutTransitionBowtie(canvas, cx0, ty + TrackHeight * 0.5f, isSelected: selected);
+            if (clip.TransitionOut.Type != TransitionType.None && (cx0 + cw) >= HeaderWidth - 4 && (cx0 + cw) <= w + 4)
+                DrawCapCutTransitionBowtie(canvas, cx0 + cw, ty + TrackHeight * 0.5f, isSelected: selected);
+        }
+
+        private static void DrawCapCutTransitionBowtie(SKCanvas canvas, float seamX, float midY, bool isSelected)
+        {
+            var accent = StudioThemeService.CurrentSkAccent;
+            var pill = SKRect.Create(seamX - 11f, midY - 9f, 22f, 18f);
+            using var bg = new SKPaint { Color = isSelected ? accent : new SKColor(20, 26, 38, 245), IsAntialias = true };
+            using var brd = new SKPaint { Color = isSelected ? SKColors.White : accent, Style = SKPaintStyle.Stroke, StrokeWidth = 1.6f, IsAntialias = true };
+            canvas.DrawRoundRect(pill, 4f, 4f, bg);
+            canvas.DrawRoundRect(pill, 4f, 4f, brd);
+
+            using var glyph = new SKPaint { Color = SKColors.White, IsAntialias = true };
+            using var leftTri = new SKPath();
+            leftTri.MoveTo(seamX - 6f, midY - 4.5f);
+            leftTri.LineTo(seamX - 0.5f, midY);
+            leftTri.LineTo(seamX - 6f, midY + 4.5f);
+            leftTri.Close();
+            using var rightTri = new SKPath();
+            rightTri.MoveTo(seamX + 6f, midY - 4.5f);
+            rightTri.LineTo(seamX + 0.5f, midY);
+            rightTri.LineTo(seamX + 6f, midY + 4.5f);
+            rightTri.Close();
+            canvas.DrawPath(leftTri, glyph);
+            canvas.DrawPath(rightTri, glyph);
         }
 
         private static void DrawTrackGlyph(SKCanvas canvas, TrackKind kind, float x, float y, SKColor color)

@@ -34,7 +34,7 @@ public sealed class AppWorkspaceConfig
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
-    public string SchemaVersion { get; set; } = "8.0";
+    public string SchemaVersion { get; set; } = "9.0";
     public bool WorkspaceConfigured { get; set; }
     public string BaseDraftsFolder { get; set; } = GetDefaultBaseDraftsFolder();
     public string PresetsFolder { get; set; } = GetDefaultPresetsFolder();
@@ -51,6 +51,15 @@ public sealed class AppWorkspaceConfig
     public byte CustomAccentR { get; set; } = 255;
     public byte CustomAccentG { get; set; } = 45;
     public byte CustomAccentB { get; set; } = 70;
+
+    // V9 Resource Governor & UX Preferences (Zero RAM/disk/CPU overload across 4K Video + Photo + Audio)
+    public bool SingleActiveHeavyModuleMode { get; set; } = true;
+    public int MaxCacheRamMb { get; set; } = 1024;
+    public int MaxDiskCacheMb { get; set; } = 512;
+    public bool SimpleTimelineMode { get; set; } = true;
+    public string EditLayoutPreset { get; set; } = "Default";
+    public List<string> FavoriteStickerIds { get; set; } = [];
+    public List<string> RecentStickerIds { get; set; } = [];
 
     public HardwareSyncConfig HardwareSync { get; set; } = new();
 
@@ -101,6 +110,11 @@ public sealed class AppWorkspaceConfig
                     if (string.IsNullOrWhiteSpace(loaded.UiThemePreset))
                         loaded.UiThemePreset = "Crimson";
                     loaded.HardwareSync ??= new HardwareSyncConfig();
+                    loaded.FavoriteStickerIds ??= [];
+                    loaded.RecentStickerIds ??= [];
+                    if (loaded.MaxCacheRamMb < 256 || loaded.MaxCacheRamMb > 8192) loaded.MaxCacheRamMb = 1024;
+                    if (loaded.MaxDiskCacheMb < 128 || loaded.MaxDiskCacheMb > 4096) loaded.MaxDiskCacheMb = 512;
+                    if (string.IsNullOrWhiteSpace(loaded.EditLayoutPreset)) loaded.EditLayoutPreset = "Default";
                     if (string.IsNullOrWhiteSpace(loaded.HardwareSync.RemoteDeckPin))
                         loaded.HardwareSync.RemoteDeckPin = HardwareSyncConfig.GeneratePairingPin();
                     return loaded;

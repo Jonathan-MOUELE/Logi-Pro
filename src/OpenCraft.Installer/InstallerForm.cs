@@ -68,7 +68,7 @@ internal sealed class InstallerForm : Form
         // Main Content Header
         var lblHeading = new Label
         {
-            Text = "Installer OpenCraft Studio",
+            Text = "Installer Logi Pro",
             Font = new Font("Segoe UI Semibold", 17f, FontStyle.Bold),
             ForeColor = Color.FromArgb(248, 250, 252),
             Location = new Point(268, 44),
@@ -120,7 +120,7 @@ internal sealed class InstallerForm : Form
 
         _chkLaunchAfter = new CheckBox
         {
-            Text = "Lancer OpenCraft Studio dès la fin de l'installation",
+            Text = "Lancer Logi Pro dès la fin de l'installation",
             Checked = true,
             Location = new Point(270, 330),
             AutoSize = true,
@@ -321,8 +321,8 @@ internal sealed class InstallerForm : Form
         using var cyanBr = new SolidBrush(Color.FromArgb(255, 72, 96));
         using var mutedBr = new SolidBrush(Color.FromArgb(128, 142, 168));
 
-        g.DrawString("OpenCraft", titleFont, whiteBr, 24, 96);
-        g.DrawString($"STUDIO v{Program.AppVersion}  •  MIT", subFont, cyanBr, 25, 122);
+        g.DrawString("Logi Pro", titleFont, whiteBr, 24, 96);
+        g.DrawString($"SUITE v{Program.AppVersion}  •  MIT", subFont, cyanBr, 25, 122);
 
         // 4-step live checklist
         string[] steps = ["1. Configuration", "2. Extraction GPU", "3. Presets & Drafts", "4. Prêt à créer"];
@@ -353,10 +353,10 @@ internal sealed class InstallerForm : Form
 
         // Bottom capabilities badges
         using var capFont = new Font("Segoe UI", 8.2f);
-        g.DrawString("INCLUS DANS LA SUITE V8", new Font("Segoe UI Semibold", 7.6f, FontStyle.Bold), mutedBr, 24, 386);
-        g.DrawString("• 106 Transitions & 61 Effets GPU", capFont, mutedBr, 24, 408);
-        g.DrawString("• 98 Polices, 32 LUTs & IA Couleur", capFont, mutedBr, 24, 428);
-        g.DrawString("• Caméras Pro, Thèmes RGB & Android", capFont, mutedBr, 24, 448);
+        g.DrawString("INCLUS DANS LOGI PRO V9", new Font("Segoe UI Semibold", 7.6f, FontStyle.Bold), mutedBr, 24, 386);
+        g.DrawString("• Montage, Photo, Couleur & Grain Pro", capFont, mutedBr, 24, 408);
+        g.DrawString("• Éditeur Audio & Compositeur Cubes", capFont, mutedBr, 24, 428);
+        g.DrawString("• 160+ Filtres, 400+ Stickers & Remote", capFont, mutedBr, 24, 448);
     }
 
     private async void OnPrimaryButtonClickAsync(object? sender, EventArgs e)

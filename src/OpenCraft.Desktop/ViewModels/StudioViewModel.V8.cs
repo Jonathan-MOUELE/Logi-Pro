@@ -23,22 +23,40 @@ namespace OpenCraft.Desktop.ViewModels;
 
 public sealed partial class StickerItemVm : ObservableObject
 {
+    public string StickerKey { get; }
     public StickerKind Kind { get; }
+    public string? ImageStickerId { get; }
+    public string? ImageFilePath { get; }
     public string DisplayName { get; }
     public string Category { get; }
+    public string Tags { get; }
+    public bool IsImageSticker => !string.IsNullOrWhiteSpace(ImageFilePath);
     [ObservableProperty] private Bitmap? _thumbnail;
+    [ObservableProperty] private bool _isFavorite;
 
     public StickerItemVm(StickerKind kind, string displayName, string category)
     {
+        StickerKey = kind.ToString();
         Kind = kind;
         DisplayName = displayName;
         Category = category;
+        Tags = $"{displayName.ToLowerInvariant()} {category.ToLowerInvariant()} hud vector";
+    }
+
+    public StickerItemVm(ImageStickerManifestItem item)
+    {
+        StickerKey = item.Id;
+        Kind = StickerKind.CustomImage;
+        ImageStickerId = item.Id;
+        ImageFilePath = item.FullPath;
+        DisplayName = item.Name;
+        Category = item.Category;
+        Tags = item.Tags;
     }
 }
 
 public sealed partial class StudioViewModel
 {
-    private int _stickerThumbsLoaded;
     private CameraDatabase _cameraDatabase = CameraProfileCatalog.CreateDefaultDatabase();
     private AiColorConfig _aiColorConfig = new();
     private volatile byte[]? _latestFrameJpeg;
@@ -70,7 +88,8 @@ public sealed partial class StudioViewModel
     public ObservableCollection<MotionPresetVm> FilteredMotionPresets { get; } = [];
 
     public List<StickerItemVm> AllStickerVms { get; } = [];
-    public IReadOnlyList<string> StickerCategories { get; } = StickerCatalog.Categories;
+    public ObservableCollection<string> StickerCategories { get; } = [];
+    private int _stickerThumbBatch;
     public IReadOnlyList<string> LutCategories { get; } =
         ["Tous", "Cinéma", "Pellicule", "Caméra Log", "Portrait", "Paysage", "Monochrome", "Stylisé", "Vie", "Rétro"];
     public IReadOnlyList<string> MotionCategories { get; } = ["Tous", "Entrée / Sortie", "Boucle & FX"];
@@ -101,10 +120,33 @@ public sealed partial class StudioViewModel
         CustomAccentB = _workspaceConfig.CustomAccentB;
         StudioThemeService.ApplyPreset(ActiveThemePreset, (byte)CustomAccentR, (byte)CustomAccentG, (byte)CustomAccentB);
 
-        // 2. Load Stickers catalog (32 items)
+        // 2. Load Stickers catalog (480 Microsoft Fluent Emoji 3D MIT FIRST + 32 animated HUD = 512 stickers)
         AllStickerVms.Clear();
+        StickerCategories.Clear();
+        var favSet = new HashSet<string>(_workspaceConfig.FavoriteStickerIds, StringComparer.OrdinalIgnoreCase);
+
+        var bundledImages = StickerCatalog.LoadBundledImageStickers(
+            Path.Combine(AppContext.BaseDirectory, "Presets", "Stickers"),
+            Path.Combine(PresetsFolder, "Stickers"),
+            Path.Combine(Directory.GetCurrentDirectory(), "src", "OpenCraft.Desktop", "Presets", "Stickers"));
+        foreach (var img in bundledImages)
+        {
+            var vm = new StickerItemVm(img) { IsFavorite = favSet.Contains(img.Id) };
+            AllStickerVms.Add(vm);
+        }
+
         foreach (var item in StickerCatalog.Items)
-            AllStickerVms.Add(new StickerItemVm(item.Kind, item.DisplayName, item.Category));
+        {
+            var vm = new StickerItemVm(item.Kind, item.DisplayName, "Animés & HUD") { IsFavorite = favSet.Contains(item.Kind.ToString()) };
+            AllStickerVms.Add(vm);
+        }
+
+        StickerCategories.Add("Tous");
+        StickerCategories.Add("Favoris");
+        StickerCategories.Add("Récents");
+        foreach (string cat in AllStickerVms.Select(s => s.Category).Where(c => c != "Animés & HUD").Distinct())
+            StickerCategories.Add(cat);
+        StickerCategories.Add("Animés & HUD");
 
         // 3. Load Camera Profiles JSON (camera-profiles.json)
         string hwDir = Path.Combine(PresetsFolder, "HardwareProfiles");
@@ -123,13 +165,28 @@ public sealed partial class StudioViewModel
         SelectedAiColorStyle = AiColorStyles.FirstOrDefault(s => s.Id.Equals(_aiColorConfig.TargetStyle, StringComparison.OrdinalIgnoreCase))
                                ?? AiColorStyles.FirstOrDefault();
 
-        // 5. Companion Security PIN & LAN Mode
+        // 5. Companion Security PIN, LAN Mode, Zero-CPU Pause & Phone->PC Upload Wiring
         RemoteDeckAllowLan = _workspaceConfig.HardwareSync.RemoteDeckAllowLan;
         RemoteDeckPin = string.IsNullOrWhiteSpace(_workspaceConfig.HardwareSync.RemoteDeckPin)
             ? HardwareSyncConfig.GeneratePairingPin()
             : _workspaceConfig.HardwareSync.RemoteDeckPin;
+        _deckServer.UploadImportFolder = Path.Combine(_workspaceConfig.CacheFolder, "MobileUploads");
+        _deckServer.LatestExportFileProvider = () =>
+        {
+            string dir = Path.Combine(BaseDraftsFolder, SanitizeFolderName(ProjectTitle), "exports");
+            if (!Directory.Exists(dir)) return null;
+            return new DirectoryInfo(dir).EnumerateFiles()
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .FirstOrDefault()?.FullName;
+        };
+        _deckServer.MediaReceived += path => Dispatcher.UIThread.Post(async () =>
+        {
+            await ImportMediaFileAsync(path);
+            ShowToast($"Reçu depuis mobile : {Path.GetFileName(path)}");
+        });
         RefreshCompanionQrBitmap();
         RefreshV8FilteredLists();
+        InitializeV9Systems();
     }
 
     partial void OnActiveThemePresetChanged(string value)
@@ -172,12 +229,21 @@ public sealed partial class StudioViewModel
 
         FilteredStickers.Clear();
         string sq = StickerSearchQuery.Trim();
-        foreach (var st in AllStickerVms)
+        IEnumerable<StickerItemVm> source = SelectedStickerCategory switch
         {
-            bool catOk = SelectedStickerCategory == "Tous" || st.Category.Equals(SelectedStickerCategory, StringComparison.OrdinalIgnoreCase);
-            bool qOk = string.IsNullOrEmpty(sq) || st.DisplayName.Contains(sq, StringComparison.OrdinalIgnoreCase);
-            if (catOk && qOk) FilteredStickers.Add(st);
+            "Favoris" => AllStickerVms.Where(s => s.IsFavorite),
+            "Récents" => _workspaceConfig.RecentStickerIds
+                .Select(id => AllStickerVms.FirstOrDefault(s => s.StickerKey.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                .OfType<StickerItemVm>(),
+            "Tous" => AllStickerVms,
+            _ => AllStickerVms.Where(s => s.Category.Equals(SelectedStickerCategory, StringComparison.OrdinalIgnoreCase))
+        };
+        foreach (var st in source)
+        {
+            if (string.IsNullOrEmpty(sq) || st.DisplayName.Contains(sq, StringComparison.OrdinalIgnoreCase) || st.Tags.Contains(sq, StringComparison.OrdinalIgnoreCase))
+                FilteredStickers.Add(st);
         }
+        EnsureVisibleStickerThumbnails();
 
         FilteredMotionPresets.Clear();
         foreach (var mp in MotionPresets)
@@ -193,17 +259,32 @@ public sealed partial class StudioViewModel
     private void EnsureV8Thumbnails()
     {
         if (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 6)
+            EnsureVisibleStickerThumbnails();
+        if (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 3)
+            EnsureVisibleProFilterThumbnails();
+    }
+
+    public void EnsureVisibleStickerThumbnails()
+    {
+        var missing = FilteredStickers.Where(s => s.Thumbnail == null).Take(72).ToList();
+        if (missing.Count == 0) return;
+        int batch = Interlocked.Increment(ref _stickerThumbBatch);
+        _ = Task.Run(() =>
         {
-            LoadGroupOnce(ref _stickerThumbsLoaded, () =>
+            foreach (var st in missing)
             {
-                foreach (var st in AllStickerVms)
+                if (_disposed || _stickerThumbBatch != batch) return;
+                try
                 {
-                    if (_disposed) return;
-                    PostBitmap(ThumbnailPreviewGenerator.RenderStickerThumbnailPng(st.Kind), bmp => st.Thumbnail = bmp);
-                    Thread.Sleep(4);
+                    byte[]? png = st.IsImageSticker && File.Exists(st.ImageFilePath!)
+                        ? File.ReadAllBytes(st.ImageFilePath!)
+                        : ThumbnailPreviewGenerator.RenderStickerThumbnailPng(st.Kind);
+                    if (png != null) PostBitmap(png, bmp => st.Thumbnail = bmp);
                 }
-            });
-        }
+                catch { }
+                Thread.Sleep(2);
+            }
+        });
     }
 
     // --- Theme Commands ---
@@ -239,12 +320,60 @@ public sealed partial class StudioViewModel
     [RelayCommand] private void SelectMotionCategory(string cat) => SelectedMotionCategory = cat;
 
     [RelayCommand]
-    private void AddSticker(StickerKind kind)
+    private void AddStickerByKey(string stickerKey)
     {
         if (StudioDragDrop.WasJustDragging) return;
-        Exec("timeline.add_sticker", new { kind = kind.ToString(), startSeconds = Session.Project.Timeline.PlayheadSeconds });
-        ShowToast($"Sticker « {StickerCatalog.Items.FirstOrDefault(i => i.Kind == kind)?.DisplayName ?? kind.ToString()} » ajouté");
+        var st = AllStickerVms.FirstOrDefault(s => s.StickerKey.Equals(stickerKey, StringComparison.OrdinalIgnoreCase));
+        if (st == null) return;
+        if (st.IsImageSticker)
+        {
+            Exec("timeline.add_sticker", new
+            {
+                kind = StickerKind.CustomImage.ToString(),
+                imageStickerId = st.ImageStickerId,
+                imageFilePath = st.ImageFilePath,
+                label = st.DisplayName,
+                startSeconds = Session.Project.Timeline.PlayheadSeconds
+            });
+        }
+        else
+        {
+            Exec("timeline.add_sticker", new { kind = st.Kind.ToString(), startSeconds = Session.Project.Timeline.PlayheadSeconds });
+        }
+        RecordRecentSticker(st.StickerKey);
+        ShowToast($"Sticker « {st.DisplayName} » ajouté");
     }
+
+    [RelayCommand]
+    private void ToggleStickerFavorite(string stickerKey)
+    {
+        var st = AllStickerVms.FirstOrDefault(s => s.StickerKey.Equals(stickerKey, StringComparison.OrdinalIgnoreCase));
+        if (st == null) return;
+        st.IsFavorite = !st.IsFavorite;
+        if (st.IsFavorite)
+        {
+            if (!_workspaceConfig.FavoriteStickerIds.Contains(stickerKey, StringComparer.OrdinalIgnoreCase))
+                _workspaceConfig.FavoriteStickerIds.Add(stickerKey);
+        }
+        else
+        {
+            _workspaceConfig.FavoriteStickerIds.RemoveAll(x => x.Equals(stickerKey, StringComparison.OrdinalIgnoreCase));
+        }
+        try { _workspaceConfig.Save(); } catch { }
+        if (SelectedStickerCategory == "Favoris") RefreshV8FilteredLists();
+    }
+
+    private void RecordRecentSticker(string stickerKey)
+    {
+        _workspaceConfig.RecentStickerIds.RemoveAll(x => x.Equals(stickerKey, StringComparison.OrdinalIgnoreCase));
+        _workspaceConfig.RecentStickerIds.Insert(0, stickerKey);
+        if (_workspaceConfig.RecentStickerIds.Count > 36)
+            _workspaceConfig.RecentStickerIds.RemoveRange(36, _workspaceConfig.RecentStickerIds.Count - 36);
+        try { _workspaceConfig.Save(); } catch { }
+    }
+
+    [RelayCommand]
+    private void AddSticker(StickerKind kind) => AddStickerByKey(kind.ToString());
 
     // --- Track Actions (Header Context Menu + Delete Track) ---
     public void HandleTrackAction(string? trackId, string action)
@@ -417,8 +546,8 @@ public sealed partial class StudioViewModel
         if (rendered == null) return;
         try
         {
-            // Encode fast compact JPEG for Android Companion /api/preview.jpg whenever deck is active
-            if (_deckServer.IsRunning)
+            // Encode compact JPEG for Android/iOS Companion ONLY when at least 1 phone client is actively connected (0% wasted CPU/bandwidth!)
+            if (_deckServer.IsRunning && _deckServer.HasActiveClients)
             {
                 var jInfo = new SKImageInfo(480, Math.Max(180, (int)(480.0 * rendered.Height / Math.Max(1, rendered.Width))), SKColorType.Rgba8888, SKAlphaType.Premul);
                 using var surf = SKSurface.Create(jInfo);

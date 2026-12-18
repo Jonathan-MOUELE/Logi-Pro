@@ -1,20 +1,16 @@
-# OpenCraft Studio Companion — Application Android (Kotlin + Jetpack Compose)
+# Logi Pro Companion — Android & iOS (V9)
 
-Application mobile compagnon officielle d'**OpenCraft Studio V8** permettant de piloter le montage, la colorimétrie, les thèmes RGB et d'afficher le guide interactif en temps réel depuis un smartphone ou une tablette Android.
+## 1. Mode Immédiat Android & iOS (Sans installation APK / App Store)
+1. Dans **Logi Pro**, ouvrez **Sync Pro**, cochez **Autoriser l'accès Wi-Fi LAN**, puis cliquez **Démarrer Deck**.
+2. Scannez le **QR Code** avec l'appareil photo de votre iPhone (iOS Safari) ou Android (Chrome).
+3. Touchez **Partager → Sur l'écran d'accueil** (iOS) ou **Installer l'application** (Android).
+4. Fonctions disponibles en direct :
+   - Aperçu temps réel adaptatif (qualité et FPS ajustés selon le Wi-Fi, pause automatique à 0 client).
+   - Transport (`Lecture/Pause`, `Image ±1`, `Couper`, `Marqueur`, `Dupliquer`, `Annuler/Rétablir`, `Freeze`).
+   - **Téléphone → PC** : envoyez vos photos/vidéos/audios (JPG/PNG/HEIC/MP4/MOV/WAV/MP3, 2 Go max) directement dans Logi Pro sans câble ni cloud.
+   - **PC → Téléphone** : téléchargez votre dernier export via `/api/exports/latest`.
+   - Couleur rapide + synchronisation thème RGB + sécurité PIN 6 chiffres (verrouillage auto après 5 tentatives).
 
-## Connexion instantanée sans compilation (PWA Android intégrée)
-1. Sur votre PC, ouvrez **OpenCraft Studio V8** → onglet **Sync Pro**.
-2. Cochez **Autoriser l'accès Wi-Fi LAN**, cliquez **Démarrer Deck**.
-3. Scannez le **QR Code** affiché avec l'appareil photo Android (le PIN 6 chiffres est inclus automatiquement).
-4. Dans Chrome Android, appuyez sur **Menu ⋮ → Ajouter à l'écran d'accueil** pour obtenir l'application autonome en plein écran.
-
-## Compiler l'APK natif Android (JDK 17 + Android SDK 35)
-```bash
-cd android/OpenCraftCompanion
-./gradlew assembleRelease
-```
-*(Ou ouvrez directement `android/OpenCraftCompanion` dans Android Studio et cliquez **Build > Build APK(s)**.)*
-
-## Sécurité
-- Toutes les requêtes vers le PC exigent le **PIN d'appairage 6 chiffres** dans l'en-tête `X-OpenCraft-Token`.
-- L'API distante n'autorise qu'une **liste blanche stricte de commandes de studio** (aucune commande système, aucun accès disque arbitraire).
+## 2. Projet Android Natif (Kotlin + Jetpack Compose)
+- Code source complet dans `android/OpenCraftCompanion/` (copié aussi dans `exe/Android_Companion/`).
+- Ouvrir le dossier dans **Android Studio** (JDK 17 + Android SDK 35) puis **Build → Build APK(s)**.
