@@ -1,0 +1,485 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             x:Class="OpenCraft.Desktop.Views.EditWorkspaceView"
+             x:DataType="vm:StudioViewModel">
+  <Grid RowDefinitions="*,272">
+    <!-- Top 3-Column CapCut Workspace: Left Asset Gallery | Center Player | Right Details/Inspector -->
+    <Grid Grid.Row="0" ColumnDefinitions="460,*,310" Margin="6,6,6,4">
+      <!-- Left CapCut Asset Drawer (Media / Text / Transitions / Filters / Effects / Motion) -->
+      <Border Grid.Column="0" Classes="panel" Padding="6" Margin="0,0,6,0">
+        <TabControl SelectedIndex="{Binding EditDrawerTabIndex}">
+          <!-- Tab 0: Médias -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="film" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Médias" FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid RowDefinitions="Auto,*,Auto" Margin="4,6,4,0">
+              <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
+                <Button Classes="accent" Click="OnImportMediaFilesClick">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ctrl:LucideIcon Icon="plus" Size="13" Brush="#090B0E"/>
+                    <TextBlock Text="Importer médias"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="studio" Click="OnImportMediaFolderClick">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ctrl:LucideIcon Icon="folder-plus" Size="13" Brush="#00C6D7"/>
+                    <TextBlock Text="Importer dossier"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+
+              <Grid Grid.Row="1">
+                <Border IsVisible="{Binding IsMediaBinEmpty}" Background="#15171E" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="18" VerticalAlignment="Top" Margin="2,10">
+                  <StackPanel Spacing="8" HorizontalAlignment="Center">
+                    <ctrl:LucideIcon Icon="upload" Size="24" Brush="#00C6D7" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Projet vide — aucun média importé" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Importez vos rushs vidéo, photos ou pistes audio depuis votre ordinateur ou une carte caméra." FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center"/>
+                  </StackPanel>
+                </Border>
+
+                <ScrollViewer IsVisible="{Binding !IsMediaBinEmpty}">
+                  <ItemsControl ItemsSource="{Binding MediaItems}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MediaItemVm">
+                        <Border Classes="card" Width="136" Padding="5" Margin="3">
+                          <StackPanel Spacing="4">
+                            <Border CornerRadius="4" ClipToBounds="True" Height="78" Background="#111216">
+                              <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                            </Border>
+                            <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <Button Classes="accent" Padding="4,3" HorizontalAlignment="Stretch"
+                                    Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddMediaToTimelineCommand}"
+                                    CommandParameter="{Binding Id}">
+                              <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                                <ctrl:LucideIcon Icon="plus" Size="11" Brush="#090B0E"/>
+                                <TextBlock Text="Timeline" FontSize="10.5"/>
+                              </StackPanel>
+                            </Button>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Grid>
+          </TabItem>
+
+          <!-- Tab 1: Texte & Styles (Thumbnail Gallery like CapCut Screenshot 5) -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="type" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Texte" FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid ColumnDefinitions="108,*" Margin="2,6,2,0">
+              <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,6,0">
+                <ItemsControl ItemsSource="{Binding TextCategories}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Button Classes="cat" Content="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectTextCategoryCommand}"
+                              CommandParameter="{Binding}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <ScrollViewer Grid.Column="1">
+                <ItemsControl ItemsSource="{Binding FilteredTextTemplates}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TextTemplateVm">
+                      <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddTextTemplateCommand}"
+                              CommandParameter="{Binding PresetId}">
+                        <StackPanel Width="96" Spacing="3">
+                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                          </Border>
+                          <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </TabItem>
+
+          <!-- Tab 2: 50 Transitions (gl-transitions MIT + Search + Category Sidebar like CapCut Screenshot 4) -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="blend" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Transitions" FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid RowDefinitions="Auto,*" ColumnDefinitions="108,*" Margin="2,6,2,0">
+              <Grid Grid.Row="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                <TextBox Grid.Column="0" PlaceholderText="Rechercher parmi 65 transitions..."
+                         Text="{Binding TransitionSearchQuery}" Margin="0,0,6,0"/>
+                <Button Grid.Column="1" Classes="studio" Content=".sksl" ToolTip.Tip="Ouvrir dossier transitions .sksl"
+                        Command="{Binding OpenTransitionsFolderInExplorerCommand}"/>
+              </Grid>
+              <ScrollViewer Grid.Row="1" Grid.Column="0" Margin="0,0,6,0">
+                <ItemsControl ItemsSource="{Binding TransitionCategories}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Button Classes="cat" Content="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectTransitionCategoryCommand}"
+                              CommandParameter="{Binding}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <ScrollViewer Grid.Row="1" Grid.Column="1">
+                <ItemsControl ItemsSource="{Binding FilteredTransitions}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TransitionPresetVm">
+                      <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyTransitionToSelectedCommand}"
+                              CommandParameter="{Binding Type}">
+                        <StackPanel Width="96" Spacing="3">
+                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                          </Border>
+                          <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </TabItem>
+
+          <!-- Tab 3: Filtres 3D LUTs (CapCut Screenshot 7) -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="palette" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Filtres" FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <ScrollViewer Margin="2,6,2,0">
+              <ItemsControl ItemsSource="{Binding BuiltInLutPresets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LutPresetVm">
+                    <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="4"
+                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyLutPresetCommand}"
+                            CommandParameter="{Binding Id}">
+                      <StackPanel Width="100" Spacing="3">
+                        <Border CornerRadius="6" ClipToBounds="True" Height="64" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                        </Border>
+                        <TextBlock Text="{Binding Name}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </TabItem>
+
+          <!-- Tab 4: Effets Visuels -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="sparkles" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Effets" FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <Grid ColumnDefinitions="112,*" Margin="2,6,2,0">
+              <StackPanel Grid.Column="0" Spacing="2" Margin="0,0,6,0">
+                <ItemsControl ItemsSource="{Binding EffectCategories}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <Button Classes="cat" Content="{Binding}"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectEffectCategoryCommand}"
+                              CommandParameter="{Binding}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+              <ScrollViewer Grid.Column="1">
+                <ItemsControl ItemsSource="{Binding FilteredEffectCatalog}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:EffectCatalogItemVm">
+                      <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
+                              CommandParameter="{Binding Type}">
+                        <StackPanel Width="96" Spacing="3">
+                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                          </Border>
+                          <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </TabItem>
+
+          <!-- Tab 5: Animations Mouvement -->
+          <TabItem>
+            <TabItem.Header>
+              <StackPanel Spacing="2" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="wand" Size="14" HorizontalAlignment="Center"/>
+                <TextBlock Text="Anim." FontSize="10.5"/>
+              </StackPanel>
+            </TabItem.Header>
+            <ScrollViewer Margin="4,6,4,0">
+              <ItemsControl ItemsSource="{Binding MotionPresets}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MotionPresetVm">
+                    <Button Classes="studio" Content="{Binding DisplayName}" Margin="0,0,0,5" HorizontalAlignment="Stretch"
+                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyMotionPresetCommand}"
+                            CommandParameter="{Binding Preset}"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </TabItem>
+        </TabControl>
+      </Border>
+
+      <!-- Center: CapCut Player (Screenshot 10) -->
+      <Border Grid.Column="1" Classes="panel" Padding="8">
+        <Grid RowDefinitions="26,*,40">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,0,4,4">
+            <TextBlock Text="Lecteur" FontSize="12" FontWeight="SemiBold" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <CheckBox Content="Guides" IsChecked="{Binding ShowSafeAreas}" FontSize="11"/>
+              <CheckBox Content="Avant/Après" IsChecked="{Binding ShowSplitComparison}" FontSize="11"/>
+            </StackPanel>
+          </Grid>
+
+          <ctrl:SkiaViewportControl x:Name="ViewportControl"
+                                    Grid.Row="1"
+                                    ShowSplitComparison="{Binding ShowSplitComparison}"
+                                    SplitPosition="{Binding SplitPosition, Mode=TwoWay}"
+                                    ShowSafeAreas="{Binding ShowSafeAreas}"/>
+
+          <!-- Player Bottom Transport + 14-Ratio + 4K Quality Bar -->
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" Margin="4,6,4,0">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding TimecodeDisplay}" FontFamily="Consolas, Menlo, monospace" FontSize="12" Foreground="#00C6D7" FontWeight="SemiBold"/>
+              <TextBlock Text="/" FontSize="11.5" Foreground="#6B7280"/>
+              <TextBlock Text="{Binding TotalDurationDisplay}" FontFamily="Consolas, Menlo, monospace" FontSize="12" Foreground="#9CA3AF"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="tool" Command="{Binding StepFrameCommand}" CommandParameter="-1" ToolTip.Tip="Image précédente">
+                <ctrl:LucideIcon Icon="skip-back" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding TogglePlayPauseCommand}" ToolTip.Tip="Lecture / Pause (Espace)">
+                <ctrl:LucideIcon Icon="play" Size="16" Brush="#FFFFFF"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding StepFrameCommand}" CommandParameter="1" ToolTip.Tip="Image suivante">
+                <ctrl:LucideIcon Icon="skip-forward" Size="14"/>
+              </Button>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <ComboBox ItemsSource="{Binding PreviewQualityOptions}" SelectedIndex="{Binding SelectedQualityIndex}" Width="125" FontSize="11">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PreviewQualityOptionVm">
+                    <TextBlock Text="{Binding Label}" FontSize="11"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ComboBox ItemsSource="{Binding AspectRatioOptions}" SelectedIndex="{Binding SelectedAspectIndex}" Width="128" FontSize="11">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AspectRatioOptionVm">
+                    <TextBlock Text="{Binding Label}" FontSize="11"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <!-- Right: CapCut Details / Inspector Panel (Screenshot 11) -->
+      <Border Grid.Column="2" Classes="panel" Padding="8" Margin="6,0,0,0">
+        <TabControl SelectedIndex="{Binding RightInspectorTabIndex}">
+          <TabItem Header="Vidéo">
+            <ScrollViewer Margin="0,6,0,0">
+              <StackPanel Spacing="7">
+                <TextBlock Text="{Binding SelectedClipName}" FontWeight="Bold" FontSize="13" Foreground="#00C6D7"/>
+                <TextBlock Text="{Binding ClipPosX, StringFormat='Position X : {0:F0} px'}" FontSize="11"/>
+                <Slider Minimum="-960" Maximum="960" Value="{Binding ClipPosX}"/>
+                <TextBlock Text="{Binding ClipPosY, StringFormat='Position Y : {0:F0} px'}" FontSize="11"/>
+                <Slider Minimum="-540" Maximum="540" Value="{Binding ClipPosY}"/>
+                <TextBlock Text="{Binding ClipScaleX, StringFormat='Échelle X : {0:F2}x'}" FontSize="11"/>
+                <Slider Minimum="0.1" Maximum="3.0" Value="{Binding ClipScaleX}"/>
+                <TextBlock Text="{Binding ClipScaleY, StringFormat='Échelle Y : {0:F2}x'}" FontSize="11"/>
+                <Slider Minimum="0.1" Maximum="3.0" Value="{Binding ClipScaleY}"/>
+                <TextBlock Text="{Binding ClipRotation, StringFormat='Rotation : {0:F1}°'}" FontSize="11"/>
+                <Slider Minimum="-180" Maximum="180" Value="{Binding ClipRotation}"/>
+                <TextBlock Text="{Binding ClipOpacity, StringFormat='Opacité : {0:P0}'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="1" Value="{Binding ClipOpacity}"/>
+                <TextBlock Text="{Binding ClipSpeed, StringFormat='Vitesse : {0:F2}x'}" FontSize="11"/>
+                <Slider Minimum="0.25" Maximum="4.0" Value="{Binding ClipSpeed}"/>
+                <TextBlock Text="Mode de fusion" FontSize="11"/>
+                <ComboBox ItemsSource="{Binding AllBlendModes}" SelectedItem="{Binding ClipBlendMode}" HorizontalAlignment="Stretch"/>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+
+          <TabItem Header="Texte">
+            <ScrollViewer Margin="0,6,0,0">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Éditeur de titre" FontWeight="SemiBold" FontSize="12" Foreground="#00C6D7"/>
+                <TextBox Text="{Binding TextEditContent}" AcceptsReturn="True" Height="56"/>
+                <TextBlock Text="Police" FontSize="11"/>
+                <ComboBox ItemsSource="{Binding InstalledFonts}" SelectedItem="{Binding TextFontFamily}" HorizontalAlignment="Stretch"/>
+                <TextBlock Text="{Binding TextFontSize, StringFormat='Taille : {0:F0} pt'}" FontSize="11"/>
+                <Slider Minimum="14" Maximum="220" Value="{Binding TextFontSize}"/>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <CheckBox Content="Gras" IsChecked="{Binding TextBold}"/>
+                  <CheckBox Content="Italique" IsChecked="{Binding TextItalic}"/>
+                  <CheckBox Content="Fond" IsChecked="{Binding TextBoxEnabled}"/>
+                </StackPanel>
+                <Grid ColumnDefinitions="*,*">
+                  <StackPanel Grid.Column="0" Margin="0,0,3,0">
+                    <TextBlock Text="Couleur" FontSize="10.5"/>
+                    <TextBox Text="{Binding TextFillColor}" FontSize="11"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Margin="3,0,0,0">
+                    <TextBlock Text="Contour" FontSize="10.5"/>
+                    <TextBox Text="{Binding TextStrokeColor}" FontSize="11"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding TextStrokeWidth, StringFormat='Épaisseur contour : {0:F1} px'}" FontSize="11"/>
+                <Slider Minimum="0" Maximum="20" Value="{Binding TextStrokeWidth}"/>
+                <TextBlock Text="Animation" FontSize="11"/>
+                <ComboBox ItemsSource="{Binding AllTextAnimations}" SelectedItem="{Binding TextAnimation}" HorizontalAlignment="Stretch"/>
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+
+          <TabItem Header="Audio">
+            <StackPanel Spacing="8" Margin="0,8,0,0">
+              <CheckBox Content="Couper le son (Muet)" IsChecked="{Binding ClipMuted}"/>
+              <TextBlock Text="{Binding ClipVolume, StringFormat='Volume : {0:P0}'}" FontSize="11.5"/>
+              <Slider Minimum="0" Maximum="2" Value="{Binding ClipVolume}"/>
+              <TextBlock Text="{Binding ClipAudioFadeIn, StringFormat='Fondu Entrée : {0:F1} s'}" FontSize="11.5"/>
+              <Slider Minimum="0" Maximum="5" Value="{Binding ClipAudioFadeIn}"/>
+              <TextBlock Text="{Binding ClipAudioFadeOut, StringFormat='Fondu Sortie : {0:F1} s'}" FontSize="11.5"/>
+              <Slider Minimum="0" Maximum="5" Value="{Binding ClipAudioFadeOut}"/>
+            </StackPanel>
+          </TabItem>
+
+          <TabItem Header="Détails">
+            <StackPanel Spacing="9" Margin="0,8,0,0">
+              <TextBlock Text="Détails du projet" FontWeight="SemiBold" FontSize="13"/>
+              <Grid ColumnDefinitions="115,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Nom" Foreground="#9CA3AF" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ProjectTitle}" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Format" Foreground="#9CA3AF" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ProjectRatioTag}" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Résolution" Foreground="#9CA3AF" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ProjectResolutionLabel}" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="Espace couleur" Foreground="#9CA3AF" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="3" Grid.Column="1" Text="Rec.709 SDR" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="Cadence" Foreground="#9CA3AF" FontSize="12" Margin="0,3"/>
+                <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ProjectFpsLabel}" FontSize="12" Margin="0,3"/>
+              </Grid>
+              <Border Height="1" Background="#262830" Margin="0,4"/>
+              <TextBlock Classes="sectionTitle" Text="AJOUTER UNE PISTE"/>
+              <UniformGrid Columns="2">
+                <Button Classes="studio" Content="+ Vidéo" Margin="2" Command="{Binding AddTimelineTrackCommand}" CommandParameter="Video"/>
+                <Button Classes="studio" Content="+ Texte" Margin="2" Command="{Binding AddTimelineTrackCommand}" CommandParameter="Text"/>
+                <Button Classes="studio" Content="+ Audio" Margin="2" Command="{Binding AddTimelineTrackCommand}" CommandParameter="Audio"/>
+                <Button Classes="studio" Content="+ Réglage" Margin="2" Command="{Binding AddTimelineTrackCommand}" CommandParameter="Adjustment"/>
+              </UniformGrid>
+            </StackPanel>
+          </TabItem>
+        </TabControl>
+      </Border>
+    </Grid>
+
+    <!-- Bottom CapCut Timeline Toolbar + Multi-Track Canvas (Screenshots 8 & 9) -->
+    <Border Grid.Row="1" Classes="panel" Margin="6,0,6,6">
+      <Grid RowDefinitions="34,*">
+        <Border Grid.Row="0" Background="#17191E" BorderBrush="#23252C" BorderThickness="0,0,0,1" Padding="10,0">
+          <Grid ColumnDefinitions="*,Auto">
+            <!-- Left Edit Tools -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tool" Command="{Binding SetTimelineToolCommand}" CommandParameter="{x:Static ctrl:TimelineToolMode.Select}" ToolTip.Tip="Sélection (V)">
+                <ctrl:LucideIcon Icon="pointer" Size="14" Brush="#00C6D7"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding SetTimelineToolCommand}" CommandParameter="{x:Static ctrl:TimelineToolMode.Razor}" ToolTip.Tip="Rasoir (B)">
+                <ctrl:LucideIcon Icon="scissors" Size="14"/>
+              </Button>
+              <Border Width="1" Height="16" Background="#2A2D36" Margin="4,0"/>
+              <Button Classes="tool" IsEnabled="{Binding CanUndo}" Command="{Binding UndoCommand}" ToolTip.Tip="Annuler (Ctrl+Z)">
+                <ctrl:LucideIcon Icon="undo" Size="14"/>
+              </Button>
+              <Button Classes="tool" IsEnabled="{Binding CanRedo}" Command="{Binding RedoCommand}" ToolTip.Tip="Rétablir (Ctrl+Y)">
+                <ctrl:LucideIcon Icon="redo" Size="14"/>
+              </Button>
+              <Border Width="1" Height="16" Background="#2A2D36" Margin="4,0"/>
+              <Button Classes="tool" Command="{Binding SplitSelectedClipAtPlayheadCommand}" ToolTip.Tip="Diviser ici">
+                <ctrl:LucideIcon Icon="columns" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding TrimSelectedLeftCommand}" ToolTip.Tip="Rogner à gauche">
+                <ctrl:LucideIcon Icon="split-left" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding TrimSelectedRightCommand}" ToolTip.Tip="Rogner à droite">
+                <ctrl:LucideIcon Icon="split-right" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding DeleteSelectedClipCommand}" ToolTip.Tip="Supprimer le clip">
+                <ctrl:LucideIcon Icon="trash" Size="14"/>
+              </Button>
+            </StackPanel>
+
+            <!-- Right Snap & Zoom Slider -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="tool" Command="{Binding ToggleSnapCommand}" ToolTip.Tip="Magnétisme timeline">
+                <ctrl:LucideIcon Icon="magnet" Size="14" Brush="#00C6D7"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding ZoomTimelineOutCommand}" ToolTip.Tip="Dézoomer">
+                <ctrl:LucideIcon Icon="minus" Size="13"/>
+              </Button>
+              <Slider Minimum="20" Maximum="400" Value="{Binding TimelineZoom}" Width="115" VerticalAlignment="Center"/>
+              <Button Classes="tool" Command="{Binding ZoomTimelineInCommand}" ToolTip.Tip="Zoomer">
+                <ctrl:LucideIcon Icon="plus" Size="13"/>
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <ctrl:TimelineCanvasControl x:Name="TimelineControl"
+                                    Grid.Row="1"
+                                    ToolMode="{Binding TimelineTool}"
+                                    ZoomLevel="{Binding TimelineZoom, Mode=TwoWay}"
+                                    SnapEnabled="{Binding SnapEnabled}"/>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

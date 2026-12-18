@@ -1,0 +1,16 @@
+SIL OPEN FONT LICENSE (OFL-1.1) — STUDIO FONT PACK
+
+Bundled fonts in this folder are sourced from Google Fonts (https://github.com/google/fonts) under the SIL Open Font License 1.1:
+- Anton (Anton-Regular.ttf)
+- Bangers (Bangers-Regular.ttf)
+- Bebas Neue (BebasNeue-Regular.ttf)
+- Cinzel (Cinzel-Variable.ttf)
+- JetBrains Mono (JetBrainsMono-Variable.ttf)
+- Montserrat (Montserrat-Variable.ttf)
+- Oswald (Oswald-Variable.ttf)
+- Playfair Display (PlayfairDisplay-Variable.ttf)
+- Poppins (Poppins-Regular.ttf, Poppins-Bold.ttf)
+- Space Grotesk (SpaceGrotesk-Variable.ttf)
+- Syne (Syne-Variable.ttf)
+
+Free to use, bundle, embed, and distribute commercially and privately with OpenCraft Studio.

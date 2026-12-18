@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             x:Class="OpenCraft.Desktop.Views.EffectsWorkspaceView"
+             x:DataType="vm:StudioViewModel">
+  <Grid ColumnDefinitions="340,*,355" Margin="6">
+    <!-- Left: Categorized Effects Thumbnail Gallery -->
+    <Border Grid.Column="0" Classes="panel" Padding="10" Margin="0,0,6,0">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS VISUELS &amp; FOND VERT" Margin="0,0,0,8"/>
+        <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+          <ItemsControl ItemsSource="{Binding EffectCategories}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Button Classes="studio" Content="{Binding}" Margin="0,0,4,4" Padding="8,4" FontSize="11"
+                        Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectEffectCategoryCommand}"
+                        CommandParameter="{Binding}"/>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </WrapPanel>
+        <ScrollViewer Grid.Row="2">
+          <ItemsControl ItemsSource="{Binding FilteredEffectCatalog}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:EffectCatalogItemVm">
+                <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="4"
+                        Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
+                        CommandParameter="{Binding Type}">
+                  <StackPanel Spacing="3">
+                    <Border CornerRadius="6" ClipToBounds="True" Height="74" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                      <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                    </Border>
+                    <TextBlock Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <!-- Center: Live FX Viewport -->
+    <Border Grid.Column="1" Classes="panel" Padding="8">
+      <Grid RowDefinitions="*,36">
+        <ctrl:SkiaViewportControl x:Name="ViewportControl"
+                                  Grid.Row="0"
+                                  ShowSplitComparison="{Binding ShowSplitComparison}"
+                                  SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Bottom">
+          <CheckBox Content="Comparer Avant / Après" IsChecked="{Binding ShowSplitComparison}" FontSize="12"/>
+          <Button Classes="studio" Command="{Binding TogglePlayPauseCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctrl:LucideIcon Icon="play" Size="13"/>
+              <TextBlock Text="Lecture / Pause"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Right: Active Effect Stack -->
+    <Border Grid.Column="2" Classes="panel" Padding="10" Margin="6,0,0,0">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS APPLIQUÉS &amp; CLÉS" Margin="0,0,0,8"/>
+        <ScrollViewer Grid.Row="1">
+          <ItemsControl ItemsSource="{Binding ActiveEffects}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:EffectItemVm">
+                <Border Classes="card" Padding="8" Margin="0,0,0,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="Bold" FontSize="12.5" Foreground="#00C6D7" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding ToggleCommand}" ToolTip.Tip="Activer/Désactiver">
+                        <ctrl:LucideIcon Icon="eye" Size="13"/>
+                      </Button>
+                      <Button Grid.Column="2" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding MoveUpCommand}" ToolTip.Tip="Monter">
+                        <ctrl:LucideIcon Icon="chevron-up" Size="13"/>
+                      </Button>
+                      <Button Grid.Column="3" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding MoveDownCommand}" ToolTip.Tip="Descendre">
+                        <ctrl:LucideIcon Icon="chevron-down" Size="13"/>
+                      </Button>
+                      <Button Grid.Column="4" Classes="tool" Padding="6,3" Margin="2,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Supprimer">
+                        <ctrl:LucideIcon Icon="x" Size="13"/>
+                      </Button>
+                    </Grid>
+
+                    <ItemsControl ItemsSource="{Binding Params}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:EffectParamVm">
+                          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,2">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Label}" FontSize="11" Foreground="#D1D5DB"/>
+                            <Button Grid.Row="0" Grid.Column="1" Classes="tool" Padding="5,2" Command="{Binding AddKeyframeCommand}" ToolTip.Tip="Ajouter image-clé">
+                              <StackPanel Orientation="Horizontal" Spacing="4">
+                                <ctrl:LucideIcon Icon="diamond" Size="10" Brush="#00C6D7"/>
+                                <TextBlock Text="Clé" FontSize="10"/>
+                              </StackPanel>
+                            </Button>
+                            <Slider Grid.Row="1" Grid.ColumnSpan="2" Minimum="{Binding Min}" Maximum="{Binding Max}" Value="{Binding Value}"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

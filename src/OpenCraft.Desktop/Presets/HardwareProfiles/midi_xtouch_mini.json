@@ -1,0 +1,22 @@
+{
+  "ProfileName": "Behringer X-Touch Mini (Étalonnage & Transport)",
+  "DeviceHint": "X-TOUCH MINI",
+  "Notes": [
+    { "Note": 8, "Command": "timeline.split_clip", "Label": "Couper au curseur" },
+    { "Note": 9, "Command": "project.undo", "Label": "Annuler" },
+    { "Note": 10, "Command": "project.redo", "Label": "Rétablir" },
+    { "Note": 16, "Command": "ui.toggle_play", "Label": "Lecture / Pause" },
+    { "Note": 17, "Command": "ui.step_back", "Label": "Image précédente" },
+    { "Note": 18, "Command": "ui.step_forward", "Label": "Image suivante" }
+  ],
+  "Controls": [
+    { "Cc": 1, "Param": "exposure", "Min": -2.0, "Max": 2.0, "Label": "Exposition" },
+    { "Cc": 2, "Param": "contrast", "Min": -1.0, "Max": 1.0, "Label": "Contraste" },
+    { "Cc": 3, "Param": "temperature", "Min": -1.0, "Max": 1.0, "Label": "Température" },
+    { "Cc": 4, "Param": "tint", "Min": -1.0, "Max": 1.0, "Label": "Teinte" },
+    { "Cc": 5, "Param": "highlights", "Min": -1.0, "Max": 1.0, "Label": "Hautes lumières" },
+    { "Cc": 6, "Param": "shadows", "Min": -1.0, "Max": 1.0, "Label": "Ombres" },
+    { "Cc": 7, "Param": "saturation", "Min": 0.0, "Max": 2.0, "Label": "Saturation" },
+    { "Cc": 8, "Param": "vignetteAmount", "Min": 0.0, "Max": 1.0, "Label": "Vignette" }
+  ]
+}

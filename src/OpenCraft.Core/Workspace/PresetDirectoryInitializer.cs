@@ -1,0 +1,70 @@
+using OpenCraft.Core.Color;
+using OpenCraft.Core.Text;
+
+namespace OpenCraft.Core.Workspace;
+
+/// <summary>
+/// Hydrates user workspace, drafts folder, and full Presets directories (Fonts, LUTs, Transitions, TextTemplates, HardwareProfiles, Export).
+/// </summary>
+public static class PresetDirectoryInitializer
+{
+    public static void EnsureInitialized(AppWorkspaceConfig config, string? appBaseDirOverride = null)
+    {
+        Directory.CreateDirectory(config.BaseDraftsFolder);
+        Directory.CreateDirectory(Path.Combine(config.BaseDraftsFolder, ".Trash"));
+        Directory.CreateDirectory(config.CacheFolder);
+        Directory.CreateDirectory(config.ProxiesFolder);
+        Directory.CreateDirectory(config.LogsFolder);
+        Directory.CreateDirectory(Path.Combine(AppWorkspaceConfig.GetAppDataRoot(), "Plugins"));
+
+        string presets = config.PresetsFolder;
+        string fontsDir = Path.Combine(presets, "Fonts");
+        string lutsDir = Path.Combine(presets, "LUTs");
+        string transitionsDir = Path.Combine(presets, "Transitions");
+        string textDir = Path.Combine(presets, "TextTemplates");
+        string hwDir = Path.Combine(presets, "HardwareProfiles");
+        string exportDir = Path.Combine(presets, "Export");
+
+        Directory.CreateDirectory(fontsDir);
+        Directory.CreateDirectory(lutsDir);
+        Directory.CreateDirectory(transitionsDir);
+        Directory.CreateDirectory(textDir);
+        Directory.CreateDirectory(hwDir);
+        Directory.CreateDirectory(exportDir);
+
+        // Copy bundled Presets from application directory if available
+        string baseDir = appBaseDirOverride ?? AppContext.BaseDirectory;
+        string[] candidateBundleRoots =
+        [
+            Path.Combine(baseDir, "Presets"),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "Resources", "Presets")),
+            Path.Combine(Directory.GetCurrentDirectory(), "src", "OpenCraft.Desktop", "Presets")
+        ];
+
+        foreach (string bundleRoot in candidateBundleRoots)
+        {
+            if (!Directory.Exists(bundleRoot)) continue;
+            CopyMissingFiles(bundleRoot, presets);
+            break;
+        }
+
+        // Populate .cube LUTs and .json text presets if missing
+        BuiltInLuts.ExportBuiltInLutsToDirectory(lutsDir);
+        TextStyleSettings.ExportPresetsToDirectory(textDir);
+    }
+
+    public static void CopyMissingFiles(string sourceDir, string targetDir)
+    {
+        if (!Directory.Exists(sourceDir)) return;
+        foreach (string srcFile in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(sourceDir, srcFile);
+            string dstFile = Path.Combine(targetDir, rel);
+            string? dstParent = Path.GetDirectoryName(dstFile);
+            if (!string.IsNullOrWhiteSpace(dstParent))
+                Directory.CreateDirectory(dstParent);
+            if (!File.Exists(dstFile))
+                File.Copy(srcFile, dstFile, overwrite: false);
+        }
+    }
+}

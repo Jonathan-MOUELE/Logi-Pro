@@ -1,0 +1,10 @@
+{
+  "ProfileName": "Loupedeck CT / Color Wheels",
+  "Protocol": "HTTP + OSC",
+  "Dials": [
+    { "Dial": "Lift", "Address": "/opencraft/color/lift", "Range": [-0.5, 0.5] },
+    { "Dial": "Gamma", "Address": "/opencraft/color/gamma", "Range": [-0.5, 0.5] },
+    { "Dial": "Gain", "Address": "/opencraft/color/gain", "Range": [-0.5, 0.5] },
+    { "Dial": "Contrast", "Address": "/opencraft/color/contrast", "Range": [-1.0, 1.0] }
+  ]
+}

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>OpenCraft.Tests</RootNamespace>
+    <AssemblyName>OpenCraft.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenCraft.Core\OpenCraft.Core.csproj" />
+    <ProjectReference Include="..\..\src\OpenCraft.Engine\OpenCraft.Engine.csproj" />
+    <ProjectReference Include="..\..\src\OpenCraft.Rendering\OpenCraft.Rendering.csproj" />
+    <ProjectReference Include="..\..\src\OpenCraft.Automation\OpenCraft.Automation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\src\OpenCraft.Desktop\Assets\Samples\**\*">
+      <Link>Assets\Samples\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

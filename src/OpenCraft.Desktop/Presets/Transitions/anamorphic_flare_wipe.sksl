@@ -1,0 +1,10 @@
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float sweep = smoothstep(p - 0.15, p + 0.15, uv.x);
+    float streak = exp(-abs(uv.x - p) * 18.0) * exp(-abs(uv.y - 0.5) * 4.5);
+    half4 col = mix(getTo(uv, res), getFrom(uv, res), half(sweep));
+    col.rgb += half3(0.25, 0.85, 1.0) * half(streak * 0.9);
+    return half4(clamp(col.rgb, half3(0.0), half3(1.0)), half(1.0));
+}

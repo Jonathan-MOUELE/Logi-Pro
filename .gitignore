@@ -1,0 +1,13 @@
+# Build & Packaging artifacts
+bin/
+obj/
+dist/
+exe/
+*.pdb
+*.zip
+*.user
+*.suo
+.vs/
+.sixth/
+_setup_tmp/
+TestResults/

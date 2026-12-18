@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenCraft.Automation</RootNamespace>
+    <AssemblyName>OpenCraft.Automation</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OpenCraft.Core\OpenCraft.Core.csproj" />
+    <ProjectReference Include="..\OpenCraft.Engine\OpenCraft.Engine.csproj" />
+    <ProjectReference Include="..\OpenCraft.Rendering\OpenCraft.Rendering.csproj" />
+  </ItemGroup>
+</Project>

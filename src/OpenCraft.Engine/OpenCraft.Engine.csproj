@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenCraft.Engine</RootNamespace>
+    <AssemblyName>OpenCraft.Engine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OpenCraft.Core\OpenCraft.Core.csproj" />
+  </ItemGroup>
+</Project>

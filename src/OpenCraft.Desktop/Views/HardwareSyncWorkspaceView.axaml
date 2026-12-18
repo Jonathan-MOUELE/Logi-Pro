@@ -1,0 +1,183 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             xmlns:hw="clr-namespace:OpenCraft.Automation.Hardware;assembly=OpenCraft.Automation"
+             x:Class="OpenCraft.Desktop.Views.HardwareSyncWorkspaceView"
+             x:DataType="vm:StudioViewModel">
+  <ScrollViewer Padding="18">
+    <StackPanel Spacing="16" MaxWidth="1240">
+      <!-- Top Title Banner -->
+      <Border Classes="panel" Padding="16">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ctrl:LucideIcon Icon="radio" Size="20" Brush="#00C6D7"/>
+              <TextBlock Text="Synchronisation Matériel Pro &amp; Échanges NLE" FontSize="18" FontWeight="Bold"/>
+            </StackPanel>
+            <TextBlock Text="Pilotez OpenCraft Studio depuis TouchOSC, Elgato Stream Deck, Bitfocus Companion, surfaces MIDI, cartes caméra SD/CFexpress, moniteur Clean Feed et pipelines DaVinci / FCPXML / OTIO / EDL."
+                       FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
+          </StackPanel>
+          <Button Grid.Column="1" Classes="accent" Command="{Binding OpenCleanFeedCommand}" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ctrl:LucideIcon Icon="monitor" Size="15" Brush="#090B0E"/>
+              <TextBlock Text="Ouvrir Clean Feed (Moniteur Référence)" FontWeight="Bold"/>
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- 2-Column Pro Hardware Bridges Grid -->
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+        <!-- OSC 1.0 UDP Surface -->
+        <Border Grid.Row="0" Grid.Column="0" Classes="panel" Padding="16" Margin="0,0,8,8">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctrl:LucideIcon Icon="wifi" Size="17" Brush="#00C6D7"/>
+                <TextBlock Text="Surface OSC 1.0 (TouchOSC / Loupedeck / Live)" FontSize="14" FontWeight="Bold"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="accent" Content="{Binding OscToggleLabel}" Command="{Binding ToggleOscServerCommand}"/>
+            </Grid>
+            <TextBlock Text="{Binding OscStatusText}" FontSize="12" Foreground="#00C6D7"/>
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="4">
+                <TextBlock Text="Port écoute UDP" FontSize="11" Foreground="#9CA3AF"/>
+                <TextBox Text="{Binding OscListenPort}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                <TextBlock Text="Port retour Télémétrie" FontSize="11" Foreground="#9CA3AF"/>
+                <TextBox Text="{Binding OscFeedbackPort}"/>
+              </StackPanel>
+            </Grid>
+            <TextBlock Text="{Binding LastOscActivity}" FontFamily="Consolas, Menlo, monospace" FontSize="11" Foreground="#D1D5DB"/>
+            <TextBlock Text="/opencraft/transport/play • /opencraft/transport/jog • /opencraft/color/exposure"
+                       FontFamily="Consolas, Menlo, monospace" FontSize="10.5" Foreground="#6B7280" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+
+        <!-- HTTP Web Deck / Stream Deck / Companion -->
+        <Border Grid.Row="0" Grid.Column="1" Classes="panel" Padding="16" Margin="8,0,0,8">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctrl:LucideIcon Icon="grid" Size="17" Brush="#F59E0B"/>
+                <TextBlock Text="Stream Deck / Bitfocus Companion / Web Deck" FontSize="14" FontWeight="Bold"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="accent" Content="{Binding RemoteDeckToggleLabel}" Command="{Binding ToggleRemoteDeckCommand}"/>
+            </Grid>
+            <TextBlock Text="{Binding RemoteDeckStatusText}" FontSize="12" Foreground="#F59E0B"/>
+            <Grid ColumnDefinitions="120,*" >
+              <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,8,0">
+                <TextBlock Text="Port HTTP local" FontSize="11" Foreground="#9CA3AF"/>
+                <TextBox Text="{Binding RemoteDeckPort}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Text="URL Control Deck &amp; API JSON" FontSize="11" Foreground="#9CA3AF"/>
+                <TextBox Text="{Binding RemoteDeckUrl}" IsReadOnly="True"/>
+              </StackPanel>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="studio" Command="{Binding OpenWebDeckInBrowserCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LucideIcon Icon="external-link" Size="13" Brush="#00C6D7"/>
+                  <TextBlock Text="Ouvrir le Web Control Deck"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="studio" Content="Ouvrir Profils Hardware" Command="{Binding OpenHardwareProfilesFolderCommand}"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- MIDI Hardware Controller -->
+        <Border Grid.Row="1" Grid.Column="0" Classes="panel" Padding="16" Margin="0,8,8,0">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctrl:LucideIcon Icon="plug" Size="17" Brush="#A855F7"/>
+                <TextBlock Text="Contrôleur MIDI USB (X-Touch / Console Couleur)" FontSize="14" FontWeight="Bold"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="studio" Command="{Binding RefreshMidiDevicesCommand}">
+                <ctrl:LucideIcon Icon="refresh" Size="13"/>
+              </Button>
+            </Grid>
+            <ComboBox ItemsSource="{Binding MidiDevices}" SelectedItem="{Binding SelectedMidiDevice}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="hw:MidiDeviceInfo">
+                  <TextBlock Text="{Binding Name}"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="accent" Content="{Binding MidiToggleLabel}" Command="{Binding ToggleMidiConnectionCommand}"/>
+              <TextBlock Text="{Binding MidiStatusText}" FontSize="12" Foreground="#D1D5DB" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="CC1 Expo • CC2 Contraste • CC3 Temp • CC4 Teinte • CC7 Sat • Note16 Play" FontSize="11" Foreground="#9CA3AF"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Tethered Camera Watch Folder & SD Card Scanner -->
+        <Border Grid.Row="1" Grid.Column="1" Classes="panel" Padding="16" Margin="8,8,0,0">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ctrl:LucideIcon Icon="hard-drive" Size="17" Brush="#22C55E"/>
+                <TextBlock Text="Capture Caméra Tether &amp; Cartes SD/CFexpress" FontSize="14" FontWeight="Bold"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="accent" Content="{Binding WatchFolderToggleLabel}" Command="{Binding ToggleWatchFolderCommand}"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox Grid.Column="0" Text="{Binding WatchFolderPath}" PlaceholderText="Dossier de capture caméra / rushs..." Margin="0,0,6,0"/>
+              <Button Grid.Column="1" Classes="studio" Content="Choisir..." Click="OnBrowseWatchFolderClick"/>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Classes="studio" Command="{Binding ScanCameraCardsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LucideIcon Icon="search" Size="13" Brush="#00C6D7"/>
+                  <TextBlock Text="Scanner cartes (DCIM / M4ROOT / BMD)"/>
+                </StackPanel>
+              </Button>
+              <TextBlock Text="{Binding WatchFolderStatusText}" FontSize="11.5" Foreground="#22C55E" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ListBox ItemsSource="{Binding DetectedCameraFiles}" MaxHeight="96" Background="#111216" BorderBrush="#262832" BorderThickness="1">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="hw:CameraCardFile">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="2">
+                    <TextBlock Grid.Column="0" Text="{Binding FileName}" FontSize="11.5" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding CameraSource}" FontSize="10.5" Foreground="#9CA3AF" Margin="8,0" VerticalAlignment="Center"/>
+                    <Button Grid.Column="2" Classes="accent" Content="Importer" Padding="6,2"
+                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ImportDetectedCameraFileCommand}"
+                            CommandParameter="{Binding FullPath}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Editorial Interchange Bar (EDL / FCPXML / OTIO / SRT) -->
+      <Border Classes="panel" Padding="16">
+        <StackPanel Spacing="12">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ctrl:LucideIcon Icon="file-code" Size="18" Brush="#00C6D7"/>
+            <TextBlock Text="Échange Professionnel (DaVinci Resolve, Premiere Pro, Final Cut Pro, Kdenlive)" FontSize="14.5" FontWeight="Bold"/>
+          </StackPanel>
+          <WrapPanel>
+            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="fcpxml" Content="Exporter FCPXML (.fcpxml)"/>
+            <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="fcpxml" Content="Importer FCPXML"/>
+
+            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="otio" Content="Exporter OpenTimelineIO (.otio)"/>
+            <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="otio" Content="Importer OTIO"/>
+
+            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="edl" Content="Exporter CMX 3600 (.edl)"/>
+            <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="edl" Content="Importer EDL"/>
+
+            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="srt" Content="Exporter Sous-titres (.srt)"/>
+            <Button Classes="studio" Margin="0,0,0,8" Click="OnImportInterchangeClick" Tag="srt" Content="Importer Sous-titres .SRT"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

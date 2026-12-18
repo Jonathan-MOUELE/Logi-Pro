@@ -1,0 +1,11 @@
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float band = smoothstep(p - 0.12, p + 0.12, uv.x);
+    half4 a = getFrom(uv + float2((1.0 - band) * 0.04, 0.0), res);
+    half4 b = getTo(uv - float2(band * 0.04, 0.0), res);
+    float edge = exp(-pow((uv.x - p) * 14.0, 2.0));
+    half3 col = mix(b.rgb, a.rgb, half(band)) + half3(0.0, 0.78, 0.85) * half(edge * 0.45);
+    return half4(clamp(col, half3(0.0), half3(1.0)), half(1.0));
+}

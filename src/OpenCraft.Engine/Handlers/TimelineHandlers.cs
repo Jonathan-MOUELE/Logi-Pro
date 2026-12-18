@@ -1,0 +1,405 @@
+using OpenCraft.Core.Effects;
+using OpenCraft.Core.Text;
+using OpenCraft.Core.Timeline;
+using OpenCraft.Engine.Commands;
+
+namespace OpenCraft.Engine.Handlers;
+
+internal static class TimelineHandlers
+{
+    public static void Register(CommandRegistry registry)
+    {
+        registry.Register(
+            "timeline.add_track",
+            "timeline",
+            "Ajoute une piste Vidéo, Audio ou Ajustement à la timeline.",
+            """{"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["Video","Audio","Adjustment"]}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var kind = Enum.TryParse<TrackKind>(args.GetString("kind"), true, out var k) ? k : TrackKind.Video;
+                string name = args.GetString("name") ?? $"{kind.ToString()[0]}{session.Project.Timeline.Tracks.Count + 1}";
+                var track = new TimelineTrack { Name = name, Kind = kind };
+                session.Project.Timeline.Tracks.Add(track);
+                return CommandResult.Ok($"Piste '{name}' ajoutée.", new { track.Id, track.Name, track.Kind });
+            });
+
+        registry.Register(
+            "timeline.add_clip",
+            "timeline",
+            "Place un média sur une piste de la timeline.",
+            """{"type":"object","required":["assetId"],"properties":{"assetId":{"type":"string"},"trackId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? assetId = args.GetString("assetId");
+                var asset = session.Project.MediaBin.FirstOrDefault(m => m.Id == assetId);
+                if (asset == null)
+                    return CommandResult.Fail($"Média '{assetId}' introuvable.");
+
+                string? trackId = args.GetString("trackId");
+                var track = !string.IsNullOrWhiteSpace(trackId)
+                    ? session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == trackId)
+                    : session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == (asset.Kind == MediaKind.Audio ? TrackKind.Audio : TrackKind.Video));
+
+                if (track == null)
+                    return CommandResult.Fail("Aucune piste cible compatible.");
+
+                double start = args.GetDouble("startSeconds") ?? (track.Clips.Count > 0 ? track.Clips.Max(c => c.EndSeconds) : 0.0);
+                double dur = Math.Max(0.1, args.GetDouble("durationSeconds") ?? asset.DurationSeconds);
+
+                var clip = new TimelineClip
+                {
+                    AssetId = asset.Id,
+                    Name = asset.Name,
+                    TrackId = track.Id,
+                    StartSeconds = Math.Max(0, start),
+                    DurationSeconds = dur,
+                    ColorHex = asset.Kind == MediaKind.Audio ? "#059669" : "#2F6FED"
+                };
+
+                track.Clips.Add(clip);
+                session.Project.Timeline.SelectedClipId = clip.Id;
+                return CommandResult.Ok($"Clip '{clip.Name}' ajouté à '{track.Name}'.", new { clip.Id, clip.StartSeconds, clip.DurationSeconds });
+            });
+
+        registry.Register(
+            "timeline.split_clip",
+            "timeline",
+            "Coupe un clip en deux au temps spécifié (ou à la tête de lecture).",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"splitTimeSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out var track);
+                if (clip == null || track == null)
+                    return CommandResult.Fail("Clip introuvable pour la découpe.");
+
+                double splitAt = args.GetDouble("splitTimeSeconds") ?? session.Project.Timeline.PlayheadSeconds;
+                if (splitAt <= clip.StartSeconds + 0.05 || splitAt >= clip.EndSeconds - 0.05)
+                    return CommandResult.Fail($"Le point de coupe ({splitAt:F2}s) doit être à l'intérieur du clip [{clip.StartSeconds:F2}s..{clip.EndSeconds:F2}s].");
+
+                double leftDur = splitAt - clip.StartSeconds;
+                double rightDur = clip.EndSeconds - splitAt;
+
+                var rightClip = clip.Clone();
+                rightClip.Id = Guid.NewGuid().ToString("N")[..8];
+                rightClip.Name = $"{clip.Name} (2)";
+                rightClip.StartSeconds = splitAt;
+                rightClip.DurationSeconds = rightDur;
+                rightClip.SourceInSeconds = clip.SourceInSeconds + leftDur * clip.Speed;
+                rightClip.TransitionIn = new ClipTransition();
+
+                clip.DurationSeconds = leftDur;
+                clip.TransitionOut = new ClipTransition();
+
+                track.Clips.Add(rightClip);
+                session.Project.Timeline.SelectedClipId = rightClip.Id;
+                return CommandResult.Ok($"Clip découpé à {splitAt:F2}s.", new { LeftClipId = clip.Id, RightClipId = rightClip.Id });
+            });
+
+        registry.Register(
+            "timeline.trim_clip",
+            "timeline",
+            "Rogne le début ou la durée d'un clip.",
+            """{"type":"object","required":["clipId"],"properties":{"clipId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"},"sourceInSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = session.Project.Timeline.FindClip(args.GetString("clipId"), out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                double? newStart = args.GetDouble("startSeconds");
+                double? newDur = args.GetDouble("durationSeconds");
+                double? newSrcIn = args.GetDouble("sourceInSeconds");
+
+                if (newStart.HasValue) clip.StartSeconds = Math.Max(0, newStart.Value);
+                if (newDur.HasValue) clip.DurationSeconds = Math.Max(0.1, newDur.Value);
+                if (newSrcIn.HasValue) clip.SourceInSeconds = Math.Max(0, newSrcIn.Value);
+
+                return CommandResult.Ok($"Clip '{clip.Name}' rogné.", new { clip.Id, clip.StartSeconds, clip.DurationSeconds });
+            });
+
+        registry.Register(
+            "timeline.move_clip",
+            "timeline",
+            "Déplace un clip dans le temps ou vers une autre piste.",
+            """{"type":"object","required":["clipId","startSeconds"],"properties":{"clipId":{"type":"string"},"startSeconds":{"type":"number"},"targetTrackId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var clip = session.Project.Timeline.FindClip(args.GetString("clipId"), out var oldTrack);
+                if (clip == null || oldTrack == null) return CommandResult.Fail("Clip introuvable.");
+
+                double start = Math.Max(0, args.GetDouble("startSeconds") ?? clip.StartSeconds);
+                string? targetTrackId = args.GetString("targetTrackId");
+                if (!string.IsNullOrWhiteSpace(targetTrackId) && targetTrackId != oldTrack.Id)
+                {
+                    var newTrack = session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == targetTrackId);
+                    if (newTrack == null) return CommandResult.Fail($"Piste cible '{targetTrackId}' introuvable.");
+                    oldTrack.Clips.Remove(clip);
+                    clip.TrackId = newTrack.Id;
+                    newTrack.Clips.Add(clip);
+                }
+                clip.StartSeconds = start;
+                return CommandResult.Ok($"Clip déplacé à {start:F2}s.", new { clip.Id, clip.StartSeconds, clip.TrackId });
+            });
+
+        registry.Register(
+            "timeline.delete_clip",
+            "timeline",
+            "Supprime un clip de la timeline.",
+            """{"type":"object","required":["clipId"],"properties":{"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId");
+                var clip = session.Project.Timeline.FindClip(clipId, out var track);
+                if (clip == null || track == null) return CommandResult.Fail("Clip introuvable.");
+                track.Clips.Remove(clip);
+                if (session.Project.Timeline.SelectedClipId == clipId)
+                    session.Project.Timeline.SelectedClipId = null;
+                return CommandResult.Ok($"Clip '{clip.Name}' supprimé.");
+            });
+
+        registry.Register(
+            "timeline.select_clip",
+            "timeline",
+            "Sélectionne un clip de la timeline.",
+            """{"type":"object","properties":{"clipId":{"type":"string"}}}""",
+            mutatesState: false,
+            (session, args) =>
+            {
+                session.Project.Timeline.SelectedClipId = args.GetString("clipId");
+                return CommandResult.Ok("Sélection mise à jour.", new { session.Project.Timeline.SelectedClipId });
+            });
+
+        registry.Register(
+            "timeline.set_clip_transform",
+            "timeline",
+            "Modifie position, échelle, rotation, opacité, mode de fusion et vitesse d'un clip.",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"positionX":{"type":"number"},"positionY":{"type":"number"},"scaleX":{"type":"number"},"scaleY":{"type":"number"},"rotationDeg":{"type":"number"},"opacity":{"type":"number"},"blendMode":{"type":"string"},"speed":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                if (args.GetFloat("positionX") is { } px) clip.Transform.PositionX = px;
+                if (args.GetFloat("positionY") is { } py) clip.Transform.PositionY = py;
+                if (args.GetFloat("scaleX") is { } sx) clip.Transform.ScaleX = Math.Clamp(sx, 0.05f, 10f);
+                if (args.GetFloat("scaleY") is { } sy) clip.Transform.ScaleY = Math.Clamp(sy, 0.05f, 10f);
+                if (args.GetFloat("rotationDeg") is { } rot) clip.Transform.RotationDeg = rot;
+                if (args.GetFloat("opacity") is { } op) clip.Transform.Opacity = Math.Clamp(op, 0f, 1f);
+                if (args.GetDouble("speed") is { } sp) clip.Speed = Math.Clamp(sp, 0.1, 8.0);
+                if (Enum.TryParse<BlendModeKind>(args.GetString("blendMode"), true, out var bm))
+                    clip.Transform.BlendMode = bm;
+
+                return CommandResult.Ok($"Transformation du clip '{clip.Name}' mise à jour.");
+            });
+
+        registry.Register(
+            "timeline.set_transition",
+            "timeline",
+            "Applique une transition d'entrée ou de sortie sur un clip.",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"edge":{"type":"string","enum":["in","out"]},"type":{"type":"string"},"durationSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                var tType = Enum.TryParse<TransitionType>(args.GetString("type"), true, out var tt) ? tt : TransitionType.CrossDissolve;
+                double dur = Math.Clamp(args.GetDouble("durationSeconds") ?? 0.5, 0.05, 10.0);
+                string edge = (args.GetString("edge") ?? "in").ToLowerInvariant();
+
+                if (edge == "out")
+                    clip.TransitionOut = new ClipTransition(tType, dur);
+                else
+                    clip.TransitionIn = new ClipTransition(tType, dur);
+
+                return CommandResult.Ok($"Transition {edge} définie ({tType}, {dur:F2}s).");
+            });
+
+        registry.Register(
+            "timeline.seek",
+            "timeline",
+            "Déplace la tête de lecture à une position en secondes.",
+            """{"type":"object","required":["timeSeconds"],"properties":{"timeSeconds":{"type":"number"}}}""",
+            mutatesState: false,
+            (session, args) =>
+            {
+                double t = Math.Max(0, args.GetDouble("timeSeconds") ?? 0);
+                session.Project.Timeline.PlayheadSeconds = t;
+                return CommandResult.Ok($"Tête de lecture à {t:F3}s.", new { PlayheadSeconds = t });
+            });
+
+        registry.Register(
+            "timeline.set_keyframe",
+            "timeline",
+            "Ajoute ou met à jour une image-clé de transformation sur un clip.",
+            """{"type":"object","required":["property","timeSeconds","value"],"properties":{"clipId":{"type":"string"},"property":{"type":"string"},"timeSeconds":{"type":"number"},"value":{"type":"number"},"easing":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                string prop = args.GetString("property") ?? "opacity";
+                double time = Math.Max(0, args.GetDouble("timeSeconds") ?? 0);
+                float val = args.GetFloat("value") ?? 1f;
+                var easing = Enum.TryParse<KeyframeEasing>(args.GetString("easing"), true, out var e) ? e : KeyframeEasing.EaseInOut;
+
+                if (!clip.TransformKeyframes.TryGetValue(prop, out var track))
+                {
+                    track = new KeyframeTrack();
+                    clip.TransformKeyframes[prop] = track;
+                }
+                track.Keyframes.RemoveAll(k => Math.Abs(k.TimeSeconds - time) < 0.01);
+                track.Keyframes.Add(new Keyframe(time, val, easing));
+                return CommandResult.Ok($"Keyframe '{prop}' ajoutée à {time:F2}s = {val:F2}.");
+            });
+
+        registry.Register(
+            "timeline.add_text_clip",
+            "timeline",
+            "Ajoute un titre ou sous-titre animé sur la piste Texte.",
+            """{"type":"object","properties":{"preset":{"type":"string"},"text":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                var track = session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Text);
+                if (track == null)
+                {
+                    track = new TimelineTrack { Id = "track_t1", Name = "T1 Titres", Kind = TrackKind.Text };
+                    session.Project.Timeline.Tracks.Add(track);
+                }
+
+                string preset = args.GetString("preset") ?? "cinema";
+                var style = TextStyleSettings.CreatePreset(preset);
+                if (args.GetString("text") is { } txt) style.Text = txt;
+
+                double start = args.GetDouble("startSeconds") ?? session.Project.Timeline.PlayheadSeconds;
+                double dur = Math.Clamp(args.GetDouble("durationSeconds") ?? 3.5, 0.3, 60.0);
+
+                var clip = new TimelineClip
+                {
+                    Name = style.Text.Split('\n')[0],
+                    TrackId = track.Id,
+                    StartSeconds = Math.Max(0, start),
+                    DurationSeconds = dur,
+                    ColorHex = "#E89B3C",
+                    TextStyle = style
+                };
+                track.Clips.Add(clip);
+                session.Project.Timeline.SelectedClipId = clip.Id;
+                return CommandResult.Ok($"Titre '{clip.Name}' ajouté.", new { clip.Id });
+            });
+
+        registry.Register(
+            "timeline.set_text_style",
+            "timeline",
+            "Modifie police, taille, couleurs, contour, ombre, fond et animation d'un clip Texte.",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"text":{"type":"string"},"fontFamily":{"type":"string"},"fontSize":{"type":"number"},"bold":{"type":"boolean"},"italic":{"type":"boolean"},"fillColorHex":{"type":"string"},"gradientEndHex":{"type":"string"},"strokeColorHex":{"type":"string"},"strokeWidth":{"type":"number"},"shadowEnabled":{"type":"boolean"},"boxEnabled":{"type":"boolean"},"boxColorHex":{"type":"string"},"animation":{"type":"string"},"alignment":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                clip.TextStyle ??= new TextStyleSettings();
+                var s = clip.TextStyle;
+                if (args.GetString("text") is { } txt) { s.Text = txt; clip.Name = txt.Split('\n')[0]; }
+                if (args.GetString("fontFamily") is { } ff) s.FontFamily = ff;
+                if (args.GetFloat("fontSize") is { } fs) s.FontSize = Math.Clamp(fs, 10f, 320f);
+                if (args.GetBool("bold") is { } b) s.Bold = b;
+                if (args.GetBool("italic") is { } it) s.Italic = it;
+                if (args.GetString("fillColorHex") is { } fc) s.FillColorHex = fc;
+                if (args.GetString("gradientEndHex") is { } ge) s.GradientEndHex = string.IsNullOrWhiteSpace(ge) ? null : ge;
+                if (args.GetString("strokeColorHex") is { } sc) s.StrokeColorHex = sc;
+                if (args.GetFloat("strokeWidth") is { } sw) s.StrokeWidth = Math.Clamp(sw, 0f, 30f);
+                if (args.GetBool("shadowEnabled") is { } sh) s.ShadowEnabled = sh;
+                if (args.GetBool("boxEnabled") is { } bx) s.BoxEnabled = bx;
+                if (args.GetString("boxColorHex") is { } bc) s.BoxColorHex = bc;
+                if (Enum.TryParse<TextAnimationKind>(args.GetString("animation"), true, out var anim)) s.Animation = anim;
+                if (Enum.TryParse<TextAlignKind>(args.GetString("alignment"), true, out var align)) s.Alignment = align;
+
+                return CommandResult.Ok($"Style texte mis à jour sur '{clip.Name}'.");
+            });
+
+        registry.Register(
+            "timeline.set_motion_preset",
+            "timeline",
+            "Applique une animation automatique (KenBurns, Pan, Shake, Pulse) sur un clip.",
+            """{"type":"object","required":["preset"],"properties":{"clipId":{"type":"string"},"preset":{"type":"string"},"intensity":{"type":"number"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+                if (Enum.TryParse<MotionPreset>(args.GetString("preset"), true, out var mp))
+                    clip.MotionPreset = mp;
+                if (args.GetFloat("intensity") is { } inten)
+                    clip.MotionIntensity = Math.Clamp(inten, 0f, 2f);
+                return CommandResult.Ok($"Animation '{clip.MotionPreset}' appliquée.");
+            });
+
+        registry.Register(
+            "timeline.set_aspect_ratio",
+            "timeline",
+            "Change le format d'image du projet (16:9, 9:16, 1:1, 4:5, 21:9, 4K UHD).",
+            """{"type":"object","required":["preset"],"properties":{"preset":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                if (!Enum.TryParse<AspectRatioPreset>(args.GetString("preset"), true, out var preset))
+                    return CommandResult.Fail("Format invalide.");
+                var (w, h, label) = MediaFormats.GetResolution(preset);
+                session.Project.Timeline.AspectRatio = preset;
+                session.Project.Timeline.Width = w;
+                session.Project.Timeline.Height = h;
+                session.Project.ExportSettings.Width = w;
+                session.Project.ExportSettings.Height = h;
+                return CommandResult.Ok($"Format défini : {label} ({w}×{h}).");
+            });
+
+        registry.Register(
+            "timeline.set_preview_quality",
+            "timeline",
+            "Change la qualité d'aperçu temps réel (Quarter, Half, Full) pour fluidifier les montages 4K.",
+            """{"type":"object","required":["quality"],"properties":{"quality":{"type":"string"}}}""",
+            mutatesState: false,
+            (session, args) =>
+            {
+                if (!Enum.TryParse<PreviewQuality>(args.GetString("quality"), true, out var q))
+                    return CommandResult.Fail("Qualité invalide.");
+                session.Project.Timeline.PreviewQuality = q;
+                return CommandResult.Ok($"Qualité aperçu : {q}.");
+            });
+
+        registry.Register(
+            "timeline.set_audio_props",
+            "timeline",
+            "Règle le volume, le fondu d'entrée/sortie et le mode muet d'un clip.",
+            """{"type":"object","properties":{"clipId":{"type":"string"},"volume":{"type":"number"},"fadeInSec":{"type":"number"},"fadeOutSec":{"type":"number"},"muted":{"type":"boolean"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out _);
+                if (clip == null) return CommandResult.Fail("Clip introuvable.");
+
+                if (args.GetFloat("volume") is { } vol) clip.Volume = Math.Clamp(vol, 0f, 2f);
+                if (args.GetDouble("fadeInSec") is { } fi) clip.AudioFadeInSec = Math.Clamp(fi, 0, 10);
+                if (args.GetDouble("fadeOutSec") is { } fo) clip.AudioFadeOutSec = Math.Clamp(fo, 0, 10);
+                if (args.GetBool("muted") is { } m) clip.Muted = m;
+                return CommandResult.Ok($"Audio du clip '{clip.Name}' mis à jour.");
+            });
+    }
+}

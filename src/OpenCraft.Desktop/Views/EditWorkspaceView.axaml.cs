@@ -1,0 +1,83 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using OpenCraft.Core.Timeline;
+using OpenCraft.Desktop.Controls;
+using OpenCraft.Desktop.ViewModels;
+
+namespace OpenCraft.Desktop.Views;
+
+public partial class EditWorkspaceView : UserControl
+{
+    public SkiaViewportControl Viewport => ViewportControl;
+    public TimelineCanvasControl TimelineCanvas => TimelineControl;
+
+    public EditWorkspaceView()
+    {
+        InitializeComponent();
+
+        TimelineControl.PlayheadScrubbed += (_, sec) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.ScrubTimeline(sec);
+        };
+        TimelineControl.ClipSelected += (_, clipId) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.SelectTimelineClip(clipId);
+        };
+        TimelineControl.ClipMoved += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.MoveTimelineClip(ev.ClipId, ev.NewStart);
+        };
+        TimelineControl.ClipTrimmed += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.TrimTimelineClip(ev.ClipId, ev.NewStart, ev.NewDuration);
+        };
+        TimelineControl.ClipSplitRequested += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.SplitTimelineClip(ev.ClipId, ev.SplitSeconds);
+        };
+    }
+
+    private async void OnImportMediaFilesClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not StudioViewModel vm) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top == null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Importer vidéos, photos ou musiques",
+            AllowMultiple = true,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Tous les médias") { Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.wmv", "*.gif", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.tiff", "*.heic", "*.wav", "*.mp3", "*.aac", "*.flac", "*.ogg", "*.m4a"] }
+            ]
+        });
+        foreach (var f in files)
+        {
+            if (f.TryGetLocalPath() is { } path)
+                await vm.ImportMediaFileAsync(path);
+        }
+    }
+
+    private async void OnImportMediaFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not StudioViewModel vm) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top == null) return;
+        var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Importer un dossier de médias",
+            AllowMultiple = false
+        });
+        if (folders.Count == 0 || folders[0].TryGetLocalPath() is not { } dir) return;
+
+        foreach (string file in Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (string.IsNullOrEmpty(ext)) continue;
+            var kind = MediaFormats.InferMediaKind(file);
+            if (kind is MediaKind.Video or MediaKind.Image or MediaKind.Audio)
+                await vm.ImportMediaFileAsync(file);
+        }
+    }
+}

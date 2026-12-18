@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>OpenCraft.Installer</RootNamespace>
+    <AssemblyName>OpenCraftStudio-Setup</AssemblyName>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\dist\win-x64-payload.zip" Condition="Exists('..\..\dist\win-x64-payload.zip')">
+      <LogicalName>OpenCraftPayload.zip</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

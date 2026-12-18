@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenCraft.Cli</RootNamespace>
+    <AssemblyName>opencraft-cli</AssemblyName>
+    <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OpenCraft.Core\OpenCraft.Core.csproj" />
+    <ProjectReference Include="..\OpenCraft.Engine\OpenCraft.Engine.csproj" />
+    <ProjectReference Include="..\OpenCraft.Rendering\OpenCraft.Rendering.csproj" />
+    <ProjectReference Include="..\OpenCraft.Automation\OpenCraft.Automation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\OpenCraft.Desktop\Assets\Samples\**\*">
+      <Link>Assets\Samples\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

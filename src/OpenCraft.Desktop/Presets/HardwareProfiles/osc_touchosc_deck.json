@@ -1,0 +1,19 @@
+{
+  "ProfileName": "TouchOSC / DaVinci Remote Deck",
+  "Protocol": "OSC 1.0 UDP",
+  "DefaultListenPort": 9000,
+  "DefaultFeedbackPort": 9001,
+  "Endpoints": [
+    { "Address": "/opencraft/transport/play", "Args": "none", "Action": "Lecture / Pause" },
+    { "Address": "/opencraft/transport/jog", "Args": "float deltaSeconds", "Action": "Jog temps" },
+    { "Address": "/opencraft/transport/seek", "Args": "float seconds", "Action": "Position tête de lecture" },
+    { "Address": "/opencraft/edit/split", "Args": "none", "Action": "Couper clip au curseur" },
+    { "Address": "/opencraft/edit/undo", "Args": "none", "Action": "Annuler" },
+    { "Address": "/opencraft/edit/redo", "Args": "none", "Action": "Rétablir" },
+    { "Address": "/opencraft/color/exposure", "Args": "float -2..2", "Action": "Exposition" },
+    { "Address": "/opencraft/color/contrast", "Args": "float -1..1", "Action": "Contraste" },
+    { "Address": "/opencraft/color/saturation", "Args": "float 0..2", "Action": "Saturation" },
+    { "Address": "/opencraft/color/temperature", "Args": "float -1..1", "Action": "Température" },
+    { "Address": "/opencraft/cmd/{id}", "Args": "optional json string", "Action": "Exécute toute commande Engine" }
+  ]
+}

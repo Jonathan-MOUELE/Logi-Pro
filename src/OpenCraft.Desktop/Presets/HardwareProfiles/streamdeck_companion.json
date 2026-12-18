@@ -1,0 +1,13 @@
+{
+  "ProfileName": "Elgato Stream Deck / Bitfocus Companion",
+  "Protocol": "HTTP JSON API",
+  "BaseUrl": "http://127.0.0.1:17890",
+  "Keys": [
+    { "Slot": 1, "Label": "Play/Pause", "Method": "POST", "Path": "/api/command", "Body": { "command": "ui.toggle_play" } },
+    { "Slot": 2, "Label": "Couper (B)", "Method": "POST", "Path": "/api/command", "Body": { "command": "timeline.split_clip" } },
+    { "Slot": 3, "Label": "Annuler", "Method": "POST", "Path": "/api/command", "Body": { "command": "project.undo" } },
+    { "Slot": 4, "Label": "Rétablir", "Method": "POST", "Path": "/api/command", "Body": { "command": "project.redo" } },
+    { "Slot": 5, "Label": "Teal&Orange", "Method": "POST", "Path": "/api/command", "Body": { "command": "color.set_lut", "args": { "lutId": "builtin:teal_orange", "intensity": 0.85 } } },
+    { "Slot": 6, "Label": "Bypass LUT", "Method": "POST", "Path": "/api/command", "Body": { "command": "color.toggle_bypass" } }
+  ]
+}

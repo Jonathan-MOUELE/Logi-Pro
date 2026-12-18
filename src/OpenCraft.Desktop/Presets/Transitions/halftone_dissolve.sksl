@@ -1,0 +1,9 @@
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 grid = fract(uv * float2(32.0, 18.0)) - 0.5;
+    float radius = length(grid) * 1.4;
+    float m = step(radius, p);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}

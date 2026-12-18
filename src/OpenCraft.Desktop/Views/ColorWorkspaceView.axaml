@@ -1,0 +1,210 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             x:Class="OpenCraft.Desktop.Views.ColorWorkspaceView"
+             x:DataType="vm:StudioViewModel">
+  <Grid RowDefinitions="*,305" Margin="6">
+    <!-- Top Row: Live Skia Viewport | Live Video Scopes -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,440" Margin="0,0,0,6">
+      <Border Grid.Column="0" Classes="panel" Padding="8" Margin="0,0,6,0">
+        <Grid RowDefinitions="*,34">
+          <ctrl:SkiaViewportControl x:Name="ViewportControl"
+                                    Grid.Row="0"
+                                    ShowSplitComparison="{Binding ShowSplitComparison}"
+                                    SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+            <TextBlock Text="Cible:" VerticalAlignment="Center" FontSize="11.5" Foreground="#9CA3B5"/>
+            <ComboBox SelectedIndex="{Binding ColorTargetIndex}" Width="165">
+              <ComboBoxItem Content="Clip Sélectionné"/>
+              <ComboBoxItem Content="Timeline Master"/>
+              <ComboBoxItem Content="Document Photo"/>
+            </ComboBox>
+            <CheckBox Content="Split A/B" IsChecked="{Binding ShowSplitComparison}" FontSize="11.5"/>
+            <Button Classes="studio" Content="Bypass Grade" Command="{Binding ToggleGradeBypassCommand}"/>
+            <Button Classes="studio" Content="Réinitialiser" Command="{Binding ResetColorGradeCommand}"/>
+            <Border Background="#222631" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveLutName, StringFormat='LUT: {0}'}" FontSize="11" Foreground="#E89B3C"/>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Live Broadcast Scopes Panel -->
+      <Border Grid.Column="1" Classes="panel" Padding="8">
+        <Grid RowDefinitions="30,*">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+            <TextBlock Classes="sectionTitle" Text="SCOPES VIDÉO TEMPS RÉEL" VerticalAlignment="Center"/>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding AllScopeModes}" SelectedItem="{Binding ScopeMode}" Width="140"/>
+          </Grid>
+          <ctrl:VideoScopeControl x:Name="ScopeControl" Grid.Row="1" Mode="{Binding ScopeMode}"/>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Bottom DaVinci Color Grading Deck -->
+    <Border Grid.Row="1" Classes="panel" Padding="8">
+      <TabControl SelectedIndex="{Binding ColorDeckTabIndex}">
+        <!-- Tab 1: 4-Way Color Wheels & Primary Controls -->
+        <TabItem Header="Roues &amp; Primaires">
+          <Grid ColumnDefinitions="Auto,*" Margin="0,6,0,0">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ctrl:ColorWheelControl x:Name="LiftWheel" Title="LIFT (Ombres)" Width="154" Height="218" DefaultMaster="0"/>
+              <ctrl:ColorWheelControl x:Name="GammaWheel" Title="GAMMA (Médiums)" Width="154" Height="218" DefaultMaster="0"/>
+              <ctrl:ColorWheelControl x:Name="GainWheel" Title="GAIN (Hautes Lum.)" Width="154" Height="218" DefaultMaster="1"/>
+              <ctrl:ColorWheelControl x:Name="OffsetWheel" Title="OFFSET (Global)" Width="154" Height="218" DefaultMaster="0"/>
+            </StackPanel>
+
+            <ScrollViewer Grid.Column="1" Margin="14,0,0,0">
+              <UniformGrid Columns="3">
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeExposure, StringFormat='Exposition : {0:F2} EV'}" FontSize="11"/>
+                  <Slider Minimum="-4" Maximum="4" Value="{Binding GradeExposure}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeContrast, StringFormat='Contraste : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-0.8" Maximum="0.8" Value="{Binding GradeContrast}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradePivot, StringFormat='Pivot : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0.1" Maximum="0.9" Value="{Binding GradePivot}"/>
+                </StackPanel>
+
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeTemperature, StringFormat='Température : {0:F0}'}" FontSize="11"/>
+                  <Slider Minimum="-100" Maximum="100" Value="{Binding GradeTemperature}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeTint, StringFormat='Teinte : {0:F0}'}" FontSize="11"/>
+                  <Slider Minimum="-100" Maximum="100" Value="{Binding GradeTint}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeSaturation, StringFormat='Saturation : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="2.0" Value="{Binding GradeSaturation}"/>
+                </StackPanel>
+
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeVibrance, StringFormat='Vibrance : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-1" Maximum="1" Value="{Binding GradeVibrance}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeHighlights, StringFormat='Hautes Lumières : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-1" Maximum="1" Value="{Binding GradeHighlights}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeShadows, StringFormat='Ombres : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-1" Maximum="1" Value="{Binding GradeShadows}"/>
+                </StackPanel>
+
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeWhites, StringFormat='Blancs : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-1" Maximum="1" Value="{Binding GradeWhites}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeBlacks, StringFormat='Noirs : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="-1" Maximum="1" Value="{Binding GradeBlacks}"/>
+                </StackPanel>
+                <StackPanel Margin="6,2">
+                  <TextBlock Text="{Binding GradeVignette, StringFormat='Vignette : {0:F2}'}" FontSize="11"/>
+                  <Slider Minimum="0" Maximum="1" Value="{Binding GradeVignette}"/>
+                </StackPanel>
+              </UniformGrid>
+            </ScrollViewer>
+          </Grid>
+        </TabItem>
+
+        <!-- Tab 2: Spline Tone Curves (Y / R / G / B) -->
+        <TabItem Header="Courbes Tonales (Y / R / G / B)">
+          <Grid ColumnDefinitions="360,*" Margin="0,6,0,0">
+            <ctrl:ToneCurveControl x:Name="CurveControl" Grid.Column="0" Height="220"/>
+            <StackPanel Grid.Column="1" Spacing="10" Margin="16,4">
+              <TextBlock Classes="sectionTitle" Text="CANAL DE COURBE"/>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="studio" Content="Luma (Y)" Command="{Binding SelectCurveChannelCommand}" CommandParameter="0"/>
+                <Button Classes="studio" Content="Rouge" Foreground="#EF4444" Command="{Binding SelectCurveChannelCommand}" CommandParameter="1"/>
+                <Button Classes="studio" Content="Vert" Foreground="#22C55E" Command="{Binding SelectCurveChannelCommand}" CommandParameter="2"/>
+                <Button Classes="studio" Content="Bleu" Foreground="#3B82F6" Command="{Binding SelectCurveChannelCommand}" CommandParameter="3"/>
+              </StackPanel>
+
+              <TextBlock Classes="sectionTitle" Text="PRÉRÉGLAGES COURBE" Margin="0,6,0,0"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="accent" Content="S-Curve Cinéma" Command="{Binding ApplyCurvePresetCommand}" CommandParameter="scurve"/>
+                <Button Classes="studio" Content="Film Délavé (Faded)" Command="{Binding ApplyCurvePresetCommand}" CommandParameter="faded"/>
+                <Button Classes="studio" Content="Linéaire (Reset)" Command="{Binding ApplyCurvePresetCommand}" CommandParameter="linear"/>
+              </StackPanel>
+              <TextBlock Text="Clic gauche pour ajouter ou déplacer un point • Clic droit pour supprimer un point."
+                         FontSize="11" Foreground="#9CA3B5"/>
+            </StackPanel>
+          </Grid>
+        </TabItem>
+
+        <!-- Tab 3: 6-Band HSL Secondary Adjustments -->
+        <TabItem Header="HSL Qualificateur (6 Bandes)">
+          <Grid ColumnDefinitions="320,*" Margin="0,8,0,0">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <TextBlock Classes="sectionTitle" Text="SÉLECTION BANDE CHROMATIQUE"/>
+              <UniformGrid Columns="3">
+                <Button Classes="studio" Content="Rouges" Foreground="#EF4444" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="0"/>
+                <Button Classes="studio" Content="Jaunes" Foreground="#EAB308" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="1"/>
+                <Button Classes="studio" Content="Verts" Foreground="#22C55E" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="2"/>
+                <Button Classes="studio" Content="Cyans" Foreground="#06B6D4" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="3"/>
+                <Button Classes="studio" Content="Bleus" Foreground="#3B82F6" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="4"/>
+                <Button Classes="studio" Content="Magentas" Foreground="#D946EF" Margin="2" Command="{Binding SelectHslBandCommand}" CommandParameter="5"/>
+              </UniformGrid>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Spacing="8" Margin="20,0,0,0" MaxWidth="480" HorizontalAlignment="Left">
+              <TextBlock Text="{Binding HslHueShift, StringFormat='Décalage Teinte : {0:F0}°'}" FontSize="12"/>
+              <Slider Minimum="-180" Maximum="180" Value="{Binding HslHueShift}" Width="420"/>
+
+              <TextBlock Text="{Binding HslSat, StringFormat='Saturation Bande : {0:F2}'}" FontSize="12"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding HslSat}" Width="420"/>
+
+              <TextBlock Text="{Binding HslLum, StringFormat='Luminance Bande : {0:F2}'}" FontSize="12"/>
+              <Slider Minimum="-1" Maximum="1" Value="{Binding HslLum}" Width="420"/>
+            </StackPanel>
+          </Grid>
+        </TabItem>
+
+        <!-- Tab 4: 3D LUTs (.cube) -->
+        <TabItem Header="LUTs 3D (.cube)">
+          <Grid ColumnDefinitions="*,260" Margin="0,6,0,0">
+            <ScrollViewer Grid.Column="0">
+              <ItemsControl ItemsSource="{Binding BuiltInLutPresets}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:LutPresetVm">
+                    <Border Classes="card" Width="178" Padding="8" Margin="4">
+                      <StackPanel Spacing="4">
+                        <Border CornerRadius="5" ClipToBounds="True" Height="74" Background="#111216">
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                        </Border>
+                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="#00C6D7" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                        <Button Classes="accent" Content="Appliquer" HorizontalAlignment="Stretch" Padding="6,4"
+                                Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyLutPresetCommand}"
+                                CommandParameter="{Binding Id}"/>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
+            <StackPanel Grid.Column="1" Spacing="10" Margin="12,4">
+              <TextBlock Classes="sectionTitle" Text="CONTRÔLE LUT 3D"/>
+              <TextBlock Text="{Binding LutIntensity, StringFormat='Intensité LUT : {0:P0}'}" FontSize="12"/>
+              <Slider Minimum="0" Maximum="1" Value="{Binding LutIntensity}"/>
+              <Button Classes="studio" Content="Charger un fichier .cube..." Click="OnLoadCubeLutClick"/>
+              <Button Classes="studio" Content="Retirer la LUT" Command="{Binding ClearLutCommand}"/>
+            </StackPanel>
+          </Grid>
+        </TabItem>
+      </TabControl>
+    </Border>
+  </Grid>
+</UserControl>
