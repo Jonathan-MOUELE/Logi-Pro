@@ -11,3 +11,5 @@ exe/
 .sixth/
 _setup_tmp/
 TestResults/
+
+.worktrees/
