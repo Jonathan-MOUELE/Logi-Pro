@@ -1,0 +1,9 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             x:Class="OpenCraft.Desktop.Views.AudioWorkspaceView"
+             x:DataType="vm:StudioViewModel">
+  <Border Classes="panel" Margin="6">
+    <TextBlock Text="Audio (en construction)" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B"/>
+  </Border>
+</UserControl>

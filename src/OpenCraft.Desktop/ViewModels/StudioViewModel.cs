@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
@@ -38,7 +38,9 @@ public enum WorkspaceTab
     Effects,
     Webcam,
     HardwareSync,
-    Export
+    Export,
+    Audio,
+    Composer
 }
 
 public sealed class DraftProjectVm
@@ -50,7 +52,7 @@ public sealed class DraftProjectVm
     public string ProjectFilePath => Summary.ProjectFilePath;
     public string Mode => Summary.Mode;
     public string RatioTag => Summary.RatioTag;
-    public string MetaLine => $"{Summary.Resolution} • {Summary.Fps:0}fps • {Summary.MediaCount} médias • {(Summary.SizeBytes / 1024.0 / 1024.0):0.0} Mo";
+    public string MetaLine => $"{Summary.Resolution} â€¢ {Summary.Fps:0}fps â€¢ {Summary.MediaCount} mÃ©dias â€¢ {(Summary.SizeBytes / 1024.0 / 1024.0):0.0} Mo";
     public string ModifiedText => Summary.ModifiedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
     public bool InTrash => Summary.InTrash;
     public Bitmap? Thumbnail { get; }
@@ -280,10 +282,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isWelcomeHubOpen = true;
     [ObservableProperty] private WorkspaceTab _activeWorkspace = WorkspaceTab.Edit;
     [ObservableProperty] private string _projectTitle = "Sans titre";
-    [ObservableProperty] private string _statusMessage = "Prêt";
+    [ObservableProperty] private string _statusMessage = "PrÃªt";
     [ObservableProperty] private string _timecodeDisplay = "00:00:00:00";
     [ObservableProperty] private string _totalDurationDisplay = "00:00:00:00";
-    [ObservableProperty] private string _projectResolutionLabel = "1920 × 1080";
+    [ObservableProperty] private string _projectResolutionLabel = "1920 Ã— 1080";
     [ObservableProperty] private string _projectFpsLabel = "30.00 fps";
     [ObservableProperty] private string _projectRatioTag = "16:9";
     [ObservableProperty] private int _commandCount;
@@ -301,7 +303,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _toastMessage = string.Empty;
     [ObservableProperty] private bool _isToastVisible;
     [ObservableProperty] private bool _isExternalFileDragActive;
-    [ObservableProperty] private string _externalDragHint = "Relâchez pour importer vos médias, projets (.ocproj) ou LUTs (.cube)";
+    [ObservableProperty] private string _externalDragHint = "RelÃ¢chez pour importer vos mÃ©dias, projets (.ocproj) ou LUTs (.cube)";
     [ObservableProperty] private bool _isCommandPaletteOpen;
     [ObservableProperty] private bool _isSettingsOpen;
     [ObservableProperty] private bool _isShortcutsOpen;
@@ -333,15 +335,15 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     // Hardware Sync state
     [ObservableProperty] private int _oscListenPort = 9000;
     [ObservableProperty] private int _oscFeedbackPort = 9001;
-    [ObservableProperty] private string _oscStatusText = "OSC prêt (inactif)";
+    [ObservableProperty] private string _oscStatusText = "OSC prÃªt (inactif)";
     [ObservableProperty] private string _oscToggleLabel = "Activer OSC";
-    [ObservableProperty] private string _lastOscActivity = "Aucun message OSC reçu";
+    [ObservableProperty] private string _lastOscActivity = "Aucun message OSC reÃ§u";
     [ObservableProperty] private int _remoteDeckPort = 17890;
     [ObservableProperty] private string _remoteDeckUrl = "http://127.0.0.1:17890/";
-    [ObservableProperty] private string _remoteDeckStatusText = "Web Deck prêt (inactif)";
-    [ObservableProperty] private string _remoteDeckToggleLabel = "Démarrer Deck";
+    [ObservableProperty] private string _remoteDeckStatusText = "Web Deck prÃªt (inactif)";
+    [ObservableProperty] private string _remoteDeckToggleLabel = "DÃ©marrer Deck";
     [ObservableProperty] private MidiDeviceInfo? _selectedMidiDevice;
-    [ObservableProperty] private string _midiStatusText = "MIDI prêt";
+    [ObservableProperty] private string _midiStatusText = "MIDI prÃªt";
     [ObservableProperty] private string _midiToggleLabel = "Connecter MIDI";
     [ObservableProperty] private string _watchFolderPath = string.Empty;
     [ObservableProperty] private string _watchFolderStatusText = "Surveillance inactive";
@@ -349,7 +351,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     // CapCut Edit Workspace Drawers, Filters & Timeline Controls
     [ObservableProperty] private int _editDrawerTabIndex; // 0=Media, 1=Text, 2=Transitions, 3=Filters, 4=Effects, 5=Animations
-    [ObservableProperty] private int _rightInspectorTabIndex; // 0=Vidéo, 1=Texte, 2=Audio, 3=Détails
+    [ObservableProperty] private int _rightInspectorTabIndex; // 0=VidÃ©o, 1=Texte, 2=Audio, 3=DÃ©tails
     [ObservableProperty] private TimelineToolMode _timelineTool = TimelineToolMode.Select;
     [ObservableProperty] private double _timelineZoom = 88.0;
     [ObservableProperty] private bool _snapEnabled = true;
@@ -443,7 +445,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     // Webcam Live
     [ObservableProperty] private WebcamDeviceInfo? _selectedWebcamDevice;
     [ObservableProperty] private bool _isWebcamActive;
-    [ObservableProperty] private string _webcamStatus = "Caméra arrêtée — sélectionnez une source puis cliquez Démarrer";
+    [ObservableProperty] private string _webcamStatus = "CamÃ©ra arrÃªtÃ©e â€” sÃ©lectionnez une source puis cliquez DÃ©marrer";
     [ObservableProperty] private bool _webcamChromaKeyEnabled;
     [ObservableProperty] private float _webcamChromaSimilarity = 0.30f;
     [ObservableProperty] private bool _webcamPortraitGlowEnabled;
@@ -460,7 +462,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _exportQuality = 95;
     [ObservableProperty] private bool _isExporting;
     [ObservableProperty] private double _exportProgress;
-    [ObservableProperty] private string _exportLog = "Prêt pour l'export.";
+    [ObservableProperty] private string _exportLog = "PrÃªt pour l'export.";
 
     // Collections
     public ObservableCollection<MediaItemVm> MediaItems { get; } = [];
@@ -490,10 +492,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public IReadOnlyList<SpeedRampPreset> AllSpeedRamps { get; } = Enum.GetValues<SpeedRampPreset>();
 
     public IReadOnlyList<string> TransitionCategories { get; } =
-        ["Toutes", "Tendances", "Basique", "Caméra", "Lumière", "Flou", "Glitch", "Formes", "Distorsion"];
+        ["Toutes", "Tendances", "Basique", "CamÃ©ra", "LumiÃ¨re", "Flou", "Glitch", "Formes", "Distorsion"];
 
-    public IReadOnlyList<string> TextCategories { get; } = ["Tous", "Titres", "Cinéma & Luxe", "Sous-titres", "Manuscrit & Vlog", "Gaming & Techno", "Bandeaux", "Animés"];
-    public IReadOnlyList<string> EffectCategories { get; } = ["Tous", "Flous & Optique", "Rétro & Pellicule", "Glitch & Distorsion", "Lumière & Art"];
+    public IReadOnlyList<string> TextCategories { get; } = ["Tous", "Titres", "CinÃ©ma & Luxe", "Sous-titres", "Manuscrit & Vlog", "Gaming & Techno", "Bandeaux", "AnimÃ©s"];
+    public IReadOnlyList<string> EffectCategories { get; } = ["Tous", "Flous & Optique", "RÃ©tro & Pellicule", "Glitch & Distorsion", "LumiÃ¨re & Art"];
 
     public IReadOnlyList<double> AllFpsOptions { get; } = [24.0, 25.0, 30.0, 50.0, 60.0];
     public IReadOnlyList<string> ProjectModes { get; } = ["Video", "Photo", "Color"];
@@ -505,19 +507,19 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<PreviewQualityOptionVm> PreviewQualityOptions { get; } =
     [
-        new(PreviewQuality.Quarter, "Aperçu Rapide 4K"),
-        new(PreviewQuality.Half, "Aperçu Équilibré"),
-        new(PreviewQuality.Full, "Pleine Résolution")
+        new(PreviewQuality.Quarter, "AperÃ§u Rapide 4K"),
+        new(PreviewQuality.Half, "AperÃ§u Ã‰quilibrÃ©"),
+        new(PreviewQuality.Full, "Pleine RÃ©solution")
     ];
 
     public IReadOnlyList<MotionPresetVm> MotionPresets { get; } =
     [
         new(MotionPreset.None, "Statique"),
-        new(MotionPreset.FadeInOut, "Fondu Entrée / Sortie"),
-        new(MotionPreset.PopUp, "Pop Up Entrée"),
+        new(MotionPreset.FadeInOut, "Fondu EntrÃ©e / Sortie"),
+        new(MotionPreset.PopUp, "Pop Up EntrÃ©e"),
         new(MotionPreset.PopDown, "Pop Down Zoom"),
         new(MotionPreset.KenBurnsZoomIn, "Zoom Avant (Ken Burns +)"),
-        new(MotionPreset.KenBurnsZoomOut, "Zoom Arrière (Ken Burns -)"),
+        new(MotionPreset.KenBurnsZoomOut, "Zoom ArriÃ¨re (Ken Burns -)"),
         new(MotionPreset.MiniZoom, "Mini Zoom Subtil"),
         new(MotionPreset.SlideInLeft, "Glisser Gauche"),
         new(MotionPreset.SlideInRight, "Glisser Droite"),
@@ -525,33 +527,33 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         new(MotionPreset.SlideInDown, "Glisser Bas"),
         new(MotionPreset.PanLeft, "Travelling Gauche"),
         new(MotionPreset.PanRight, "Travelling Droite"),
-        new(MotionPreset.SpinIn, "Rotation Entrée"),
+        new(MotionPreset.SpinIn, "Rotation EntrÃ©e"),
         new(MotionPreset.SpinOut, "Rotation Sortie"),
         new(MotionPreset.FlipHorizontal, "Flip Horizontal"),
         new(MotionPreset.FlipVertical, "Flip Vertical"),
         new(MotionPreset.SwingTop, "Bascule Haut"),
         new(MotionPreset.SwingBottom, "Bascule Bas"),
-        new(MotionPreset.DropIn, "Chute Gravité"),
-        new(MotionPreset.BounceIn, "Rebond Entrée"),
-        new(MotionPreset.ElasticIn, "Élastique Entrée"),
-        new(MotionPreset.FoldIn, "Dépliage Vertical"),
+        new(MotionPreset.DropIn, "Chute GravitÃ©"),
+        new(MotionPreset.BounceIn, "Rebond EntrÃ©e"),
+        new(MotionPreset.ElasticIn, "Ã‰lastique EntrÃ©e"),
+        new(MotionPreset.FoldIn, "DÃ©pliage Vertical"),
         new(MotionPreset.ExpandIn, "Expansion Horizontale"),
-        new(MotionPreset.RollIn, "Roulade Entrée"),
+        new(MotionPreset.RollIn, "Roulade EntrÃ©e"),
         new(MotionPreset.PulseBeat, "Battement (Pulse)"),
-        new(MotionPreset.Heartbeat, "Cœur (Heartbeat)"),
-        new(MotionPreset.HandheldShake, "Caméra Épaule"),
-        new(MotionPreset.Earthquake, "Séisme Fort"),
+        new(MotionPreset.Heartbeat, "CÅ“ur (Heartbeat)"),
+        new(MotionPreset.HandheldShake, "CamÃ©ra Ã‰paule"),
+        new(MotionPreset.Earthquake, "SÃ©isme Fort"),
         new(MotionPreset.Wiggle, "Dandinement (Wiggle)"),
         new(MotionPreset.FloatSmooth, "Flottement Doux"),
-        new(MotionPreset.Levitate, "Lévitation 3D"),
+        new(MotionPreset.Levitate, "LÃ©vitation 3D"),
         new(MotionPreset.Pendulum, "Pendule"),
         new(MotionPreset.SwingLoop, "Balancier Boucle"),
         new(MotionPreset.SpinLoop, "Rotation Continue"),
         new(MotionPreset.WaveMotion, "Vague Fluide"),
-        new(MotionPreset.JellySquash, "Gelée Élastique"),
+        new(MotionPreset.JellySquash, "GelÃ©e Ã‰lastique"),
         new(MotionPreset.BounceLoop, "Rebond Continu"),
         new(MotionPreset.BlinkPulse, "Clignotement"),
-        new(MotionPreset.FlashPop, "Flash Rythmé"),
+        new(MotionPreset.FlashPop, "Flash RythmÃ©"),
         new(MotionPreset.JitterMicro, "Micro Jitter"),
         new(MotionPreset.RockSway, "Balancement Rock")
     ];
@@ -568,13 +570,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<ExportPresetVm> ExportPresets { get; } =
     [
-        new("YouTube / Web 1080p", "MP4 H.264 • 1920×1080 • 30fps", ExportFormat.Mp4, 1920, 1080, 30, 18000, "libx264"),
-        new("Master Cinéma 4K", "MOV ProRes 422 • 3840×2160 • 24fps", ExportFormat.Mov, 3840, 2160, 24, 120000, "prores_ks"),
-        new("TikTok / Reels 9:16", "MP4 H.264 • 1080×1920 • 60fps", ExportFormat.Mp4, 1080, 1920, 60, 20000, "libx264"),
-        new("WebM Haute Compression", "WebM VP9 • 1920×1080 • 30fps", ExportFormat.WebM, 1920, 1080, 30, 10000, "libvpx-vp9"),
-        new("Séquence PNG Sans Perte", "Images PNG transparentes", ExportFormat.PngSequence, 1920, 1080, 30, 0, "png"),
+        new("YouTube / Web 1080p", "MP4 H.264 â€¢ 1920Ã—1080 â€¢ 30fps", ExportFormat.Mp4, 1920, 1080, 30, 18000, "libx264"),
+        new("Master CinÃ©ma 4K", "MOV ProRes 422 â€¢ 3840Ã—2160 â€¢ 24fps", ExportFormat.Mov, 3840, 2160, 24, 120000, "prores_ks"),
+        new("TikTok / Reels 9:16", "MP4 H.264 â€¢ 1080Ã—1920 â€¢ 60fps", ExportFormat.Mp4, 1080, 1920, 60, 20000, "libx264"),
+        new("WebM Haute Compression", "WebM VP9 â€¢ 1920Ã—1080 â€¢ 30fps", ExportFormat.WebM, 1920, 1080, 30, 10000, "libvpx-vp9"),
+        new("SÃ©quence PNG Sans Perte", "Images PNG transparentes", ExportFormat.PngSequence, 1920, 1080, 30, 0, "png"),
         new("Photo PNG HD", "Image PNG sans perte", ExportFormat.Png, 1920, 1080, 30, 0, "png"),
-        new("Photo JPEG Web", "JPEG haute qualité 95%", ExportFormat.Jpeg, 1920, 1080, 30, 0, "jpeg")
+        new("Photo JPEG Web", "JPEG haute qualitÃ© 95%", ExportFormat.Jpeg, 1920, 1080, 30, 0, "jpeg")
     ];
 
     public bool IsEditWorkspace => ActiveWorkspace == WorkspaceTab.Edit;
@@ -584,6 +586,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public bool IsWebcamWorkspace => ActiveWorkspace == WorkspaceTab.Webcam;
     public bool IsHardwareSyncWorkspace => ActiveWorkspace == WorkspaceTab.HardwareSync;
     public bool IsExportWorkspace => ActiveWorkspace == WorkspaceTab.Export;
+    public bool IsAudioWorkspace => ActiveWorkspace == WorkspaceTab.Audio;
+    public bool IsComposerWorkspace => ActiveWorkspace == WorkspaceTab.Composer;
     public bool IsPhotoCropMode => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool == PhotoToolMode.Crop;
     public bool IsPhotoInteractionEnabled => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool != PhotoToolMode.Select;
     public bool IsPhotoMoveToolActive => PhotoTool == PhotoToolMode.Select;
@@ -664,7 +668,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
         CommandCount = Session.Registry.GetAllDescriptors().Count;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
-            ? "FFmpeg prêt (MP4/MOV/WebM)"
+            ? "FFmpeg prÃªt (MP4/MOV/WebM)"
             : "Export PNG/JPEG natif (FFmpeg absent)";
 
         ExportOutputPath = Session.Project.ExportSettings.OutputPath;
@@ -782,6 +786,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsWebcamWorkspace));
         OnPropertyChanged(nameof(IsHardwareSyncWorkspace));
         OnPropertyChanged(nameof(IsExportWorkspace));
+        OnPropertyChanged(nameof(IsAudioWorkspace));
+        OnPropertyChanged(nameof(IsComposerWorkspace));
         OnPropertyChanged(nameof(IsPhotoCropMode));
         OnPropertyChanged(nameof(IsPhotoInteractionEnabled));
         OnPropertyChanged(nameof(IsPhotoTransformOverlayActive));
@@ -893,7 +899,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             CanRedo = Session.CanRedo;
             TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(p.Timeline.PlayheadSeconds, p.Timeline.Fps);
             TotalDurationDisplay = RationalTime.FormatSecondsAsTimecode(p.Timeline.TotalDurationSeconds, p.Timeline.Fps);
-            ProjectResolutionLabel = $"{p.Timeline.Width} × {p.Timeline.Height}";
+            ProjectResolutionLabel = $"{p.Timeline.Width} Ã— {p.Timeline.Height}";
             ProjectWidth = p.Timeline.Width;
             ProjectHeight = p.Timeline.Height;
             ProjectFpsLabel = $"{p.Timeline.Fps:F2} fps";
@@ -919,7 +925,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                     {
                         Id = m.Id,
                         Name = m.Name,
-                        Subtitle = $"{m.Width}×{m.Height} • {m.DurationSeconds:F1}s",
+                        Subtitle = $"{m.Width}Ã—{m.Height} â€¢ {m.DurationSeconds:F1}s",
                         Kind = m.Kind
                     };
                     MediaItems.Add(item);
@@ -1512,7 +1518,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [RelayCommand] private void ToggleShortcuts() => IsShortcutsOpen = !IsShortcutsOpen;
     [RelayCommand] private void SelectSettingsTab(object? param) { if (int.TryParse(param?.ToString(), out int i)) SettingsTabIndex = i; }
     [RelayCommand] private void SelectRightInspectorTab(object? param) { if (int.TryParse(param?.ToString(), out int i)) RightInspectorTabIndex = i; }
-    [RelayCommand] private void ClearMediaCache() { FfmpegBridge.ClearCache(); StatusMessage = "Cache mémoire vidé."; }
+    [RelayCommand] private void ClearMediaCache() { FfmpegBridge.ClearCache(); StatusMessage = "Cache mÃ©moire vidÃ©."; }
 
     [RelayCommand]
     private void OpenNewProjectDialog(WorkspaceTab? targetMode = null)
@@ -1569,7 +1575,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             _ => WorkspaceTab.Edit
         };
         RefreshDraftProjects();
-        StatusMessage = $"Nouveau projet vierge créé dans '{folder}'.";
+        StatusMessage = $"Nouveau projet vierge crÃ©Ã© dans '{folder}'.";
     }
 
     [RelayCommand] private void ToggleTrashView() => ShowTrashProjects = !ShowTrashProjects;
@@ -1623,7 +1629,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (item == null) return;
         ProjectLibraryService.DuplicateDraft(item.FolderPath, BaseDraftsFolder);
         RefreshDraftProjects();
-        StatusMessage = $"Projet '{item.Name}' dupliqué.";
+        StatusMessage = $"Projet '{item.Name}' dupliquÃ©.";
     }
 
     [RelayCommand]
@@ -1632,7 +1638,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (item == null) return;
         ProjectLibraryService.MoveToTrash(item.FolderPath, BaseDraftsFolder);
         RefreshDraftProjects();
-        StatusMessage = $"'{item.Name}' déplacé vers la corbeille.";
+        StatusMessage = $"'{item.Name}' dÃ©placÃ© vers la corbeille.";
     }
 
     [RelayCommand]
@@ -1641,7 +1647,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (item == null) return;
         ProjectLibraryService.RestoreFromTrash(item.FolderPath, BaseDraftsFolder);
         RefreshDraftProjects();
-        StatusMessage = $"'{item.Name}' restauré.";
+        StatusMessage = $"'{item.Name}' restaurÃ©.";
     }
 
     [RelayCommand]
@@ -1650,7 +1656,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (item == null) return;
         ProjectLibraryService.DeleteDraftPermanently(item.FolderPath);
         RefreshDraftProjects();
-        StatusMessage = $"'{item.Name}' supprimé définitivement.";
+        StatusMessage = $"'{item.Name}' supprimÃ© dÃ©finitivement.";
     }
 
     public void SetBaseDraftsFolderPath(string newFolder)
@@ -1663,7 +1669,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         PresetDirectoryInitializer.EnsureInitialized(_workspaceConfig);
         IsFirstRunFolderPromptVisible = false;
         RefreshDraftProjects();
-        StatusMessage = $"Dossier des projets défini : {newFolder}";
+        StatusMessage = $"Dossier des projets dÃ©fini : {newFolder}";
     }
 
     [RelayCommand] private void ConfirmDefaultDraftsFolder() => SetBaseDraftsFolderPath(BaseDraftsFolder);
@@ -1708,7 +1714,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     [RelayCommand] private void Undo() { var r = Session.Undo(); StatusMessage = r.Message; }
     [RelayCommand] private void Redo() { var r = Session.Redo(); StatusMessage = r.Message; }
-    [RelayCommand] private void NewDemoProject() { Exec("project.new", new { name = "Projet Démo", withDemo = true }); IsWelcomeHubOpen = false; }
+    [RelayCommand] private void NewDemoProject() { Exec("project.new", new { name = "Projet DÃ©mo", withDemo = true }); IsWelcomeHubOpen = false; }
     [RelayCommand] private void ToggleCommandPalette() => IsCommandPaletteOpen = !IsCommandPaletteOpen;
 
     [RelayCommand]
@@ -1722,7 +1728,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Paramètres invalides : {ex.Message}";
+            StatusMessage = $"ParamÃ¨tres invalides : {ex.Message}";
         }
     }
 
@@ -1784,7 +1790,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.delete_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
-            ShowToast("Clip supprimé");
+            ShowToast("Clip supprimÃ©");
         }
     }
 
@@ -1794,7 +1800,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.duplicate_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
-            ShowToast("Clip dupliqué");
+            ShowToast("Clip dupliquÃ©");
         }
     }
 
@@ -1804,7 +1810,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.ripple_delete_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
-            ShowToast("Suppression propagée (Ripple)");
+            ShowToast("Suppression propagÃ©e (Ripple)");
         }
     }
 
@@ -1814,7 +1820,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.freeze_frame", new { clipId = Session.Project.Timeline.SelectedClipId, freezeDurationSeconds = 2.0 });
-            ShowToast("Arrêt sur image (2,0 s) inséré");
+            ShowToast("ArrÃªt sur image (2,0 s) insÃ©rÃ©");
         }
     }
 
@@ -1824,7 +1830,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.toggle_reverse", new { clipId = Session.Project.Timeline.SelectedClipId });
-            ShowToast(ClipReversed ? "Lecture inversée activée" : "Lecture normale rétablie");
+            ShowToast(ClipReversed ? "Lecture inversÃ©e activÃ©e" : "Lecture normale rÃ©tablie");
         }
     }
 
@@ -1834,7 +1840,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         string[] palette = ["#00D1E0", "#F59E0B", "#F43F5E", "#10B981", "#8B5CF6"];
         string color = palette[Session.Project.Timeline.Markers.Count % palette.Length];
         Exec("timeline.add_marker", new { timeSeconds = Session.Project.Timeline.PlayheadSeconds, colorHex = color });
-        ShowToast($"Marqueur posé ({TimecodeDisplay})");
+        ShowToast($"Marqueur posÃ© ({TimecodeDisplay})");
     }
 
     [RelayCommand]
@@ -1870,7 +1876,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             _ => 1f
         };
         Exec("timeline.set_keyframe", new { clipId = clip.Id, property = propertyName, timeSeconds = localT, value = val, easing = "EaseInOut" });
-        ShowToast($"Image-clé « {propertyName} » posée ({localT:F2}s)");
+        ShowToast($"Image-clÃ© Â« {propertyName} Â» posÃ©e ({localT:F2}s)");
     }
 
     [RelayCommand]
@@ -1878,7 +1884,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         _copiedColorGrade = GetTargetColorGrade().Clone();
         HasCopiedColorGrade = true;
-        ShowToast("Étalonnage copié");
+        ShowToast("Ã‰talonnage copiÃ©");
     }
 
     [RelayCommand]
@@ -1907,14 +1913,14 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         });
         if (!string.IsNullOrWhiteSpace(g.LutId))
             Exec("color.set_lut", new { target, lutId = g.LutId, intensity = g.LutIntensity });
-        ShowToast("Étalonnage collé sur la cible");
+        ShowToast("Ã‰talonnage collÃ© sur la cible");
     }
 
     [RelayCommand]
     private void AutoBalanceColor()
     {
         var frame = _latestFrame;
-        if (frame == null) { ShowToast("Aucune image active à analyser"); return; }
+        if (frame == null) { ShowToast("Aucune image active Ã  analyser"); return; }
         try
         {
             using var bmp = SKBitmap.FromImage(frame);
@@ -1938,7 +1944,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             float tempDelta = Math.Clamp((float)((avgB - avgR) * 65.0), -35f, 35f);
             float tintDelta = Math.Clamp((float)((avgG - (avgR + avgB) * 0.5) * -55.0), -25f, 25f);
             Exec("color.set_primary", new { target = GetTargetTypeString(), exposure = expDelta, contrast = 0.08f, temperature = tempDelta, tint = tintDelta, vibrance = 0.12f });
-            ShowToast("Balance Auto 1-Clic appliquée");
+            ShowToast("Balance Auto 1-Clic appliquÃ©e");
         }
         catch { }
     }
@@ -1948,9 +1954,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
         FfmpegBridge.CustomFfmpegPath = path;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
-            ? "FFmpeg prêt (MP4/MOV/WebM)"
+            ? "FFmpeg prÃªt (MP4/MOV/WebM)"
             : "Export PNG/JPEG natif (FFmpeg absent)";
-        ShowToast("FFmpeg configuré — export MP4/MOV/WebM activé");
+        ShowToast("FFmpeg configurÃ© â€” export MP4/MOV/WebM activÃ©");
     }
 
     [RelayCommand]
@@ -1959,7 +1965,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
         {
             Exec("timeline.set_clip_transform", new { positionX = 0f, positionY = 0f, scaleX = 1f, scaleY = 1f, rotationDeg = 0f, opacity = 1f });
-            ShowToast("Transformation réinitialisée");
+            ShowToast("Transformation rÃ©initialisÃ©e");
         }
     }
 
@@ -1967,7 +1973,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private void ResetActiveLayerTransform()
     {
         Exec("photo.set_layer_props", new { offsetX = 0f, offsetY = 0f, scaleX = 1f, scaleY = 1f, rotationDeg = 0f, opacity = 1f });
-        ShowToast("Transformation calque réinitialisée");
+        ShowToast("Transformation calque rÃ©initialisÃ©e");
     }
 
     [RelayCommand] private void SelectTransitionCategory(string cat) => SelectedTransitionCategory = cat;
@@ -1979,7 +1985,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (StudioDragDrop.WasJustDragging) return;
         Exec("timeline.add_clip", new { assetId });
-        ShowToast("Média ajouté à la timeline");
+        ShowToast("MÃ©dia ajoutÃ© Ã  la timeline");
     }
 
     [RelayCommand]
@@ -1988,7 +1994,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (StudioDragDrop.WasJustDragging) return;
         Exec("timeline.add_text_clip", new { preset = presetId });
         RightInspectorTabIndex = 1;
-        ShowToast("Titre ajouté sur T1");
+        ShowToast("Titre ajoutÃ© sur T1");
     }
 
     [RelayCommand]
@@ -1996,7 +2002,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (StudioDragDrop.WasJustDragging) return;
         Exec("timeline.set_transition", new { edge = "in", type = type.ToString(), durationSeconds = 0.65 });
-        ShowToast($"Transition « {type} » appliquée");
+        ShowToast($"Transition Â« {type} Â» appliquÃ©e");
     }
 
     [RelayCommand]
@@ -2004,7 +2010,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (StudioDragDrop.WasJustDragging) return;
         Exec("timeline.set_motion_preset", new { preset = preset.ToString(), intensity = 0.75f });
-        ShowToast($"Animation « {preset} » appliquée");
+        ShowToast($"Animation Â« {preset} Â» appliquÃ©e");
     }
     [RelayCommand] private void AddProceduralMedia(string preset) => Exec("media.add_procedural", new { preset });
     [RelayCommand]
@@ -2012,7 +2018,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         Exec("timeline.add_track", new { kind });
         var last = Session.Project.Timeline.Tracks.LastOrDefault();
-        ShowToast(last != null ? $"Piste « {last.Name} » ajoutée ({Session.Project.Timeline.Tracks.Count} pistes)" : "Piste ajoutée");
+        ShowToast(last != null ? $"Piste Â« {last.Name} Â» ajoutÃ©e ({Session.Project.Timeline.Tracks.Count} pistes)" : "Piste ajoutÃ©e");
     }
 
     // Photo commands
@@ -2027,7 +2033,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (StudioDragDrop.WasJustDragging) return;
         Exec("photo.apply_filter_preset", new { preset = preset.ToString() });
-        ShowToast($"Filtre photo « {preset} » appliqué");
+        ShowToast($"Filtre photo Â« {preset} Â» appliquÃ©");
     }
 
     [RelayCommand]
@@ -2085,7 +2091,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (StudioDragDrop.WasJustDragging) return;
         Exec("color.set_lut", new { target = GetTargetTypeString(), lutId, intensity = LutIntensity });
-        ShowToast("Filtre LUT 3D appliqué");
+        ShowToast("Filtre LUT 3D appliquÃ©");
     }
     [RelayCommand] private void ClearLut() => Exec("color.set_lut", new { target = GetTargetTypeString(), lutId = (string?)null });
 
@@ -2136,7 +2142,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (StudioDragDrop.WasJustDragging) return;
         string target = ActiveWorkspace == WorkspaceTab.Photo || ColorTargetIndex == 2 ? "photo" : "clip";
         Exec("effect.add", new { target, effectType = type.ToString() });
-        ShowToast($"Effet GPU « {type} » ajouté");
+        ShowToast($"Effet GPU Â« {type} Â» ajoutÃ©");
     }
 
     public void UpdateEffectParam(string effectId, string param, float val)
@@ -2253,7 +2259,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         {
             case "split":
                 SplitSelectedClipAtPlayhead();
-                ShowToast("Clip divisé à la tête de lecture");
+                ShowToast("Clip divisÃ© Ã  la tÃªte de lecture");
                 break;
             case "duplicate":
                 DuplicateSelectedClip();
@@ -2276,7 +2282,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             case "clear_transitions":
                 Exec("timeline.set_transition", new { clipId, edge = "in", type = "None", durationSeconds = 0.5 });
                 Exec("timeline.set_transition", new { clipId, edge = "out", type = "None", durationSeconds = 0.5 });
-                ShowToast("Transitions effacées");
+                ShowToast("Transitions effacÃ©es");
                 break;
             case "delete":
                 DeleteSelectedClip();
@@ -2304,7 +2310,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         int targetIdx = doc.Layers.FindIndex(l => l.Id == targetLayerId);
         if (targetIdx < 0) return;
         Exec("photo.reorder_layer", new { layerId = draggedLayerId, targetIndex = targetIdx });
-        ShowToast("Ordre des calques mis à jour");
+        ShowToast("Ordre des calques mis Ã  jour");
     }
 
     public void HandleTimelineAssetDrop(TimelineAssetDropEventArgs ev)
@@ -2315,25 +2321,25 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         {
             case StudioDragKind.Media:
                 Exec("timeline.add_clip", new { assetId = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
-                ShowToast($"Clip « {payload.Label} » déposé à {tc}");
+                ShowToast($"Clip Â« {payload.Label} Â» dÃ©posÃ© Ã  {tc}");
                 break;
             case StudioDragKind.TextPreset:
                 Exec("timeline.add_text_clip", new { preset = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
                 RightInspectorTabIndex = 1;
-                ShowToast($"Titre « {payload.Label} » placé à {tc}");
+                ShowToast($"Titre Â« {payload.Label} Â» placÃ© Ã  {tc}");
                 break;
             case StudioDragKind.Sticker:
                 Exec("timeline.add_sticker", new { kind = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
-                ShowToast($"Sticker « {payload.Label} » placé à {tc}");
+                ShowToast($"Sticker Â« {payload.Label} Â» placÃ© Ã  {tc}");
                 break;
             case StudioDragKind.Transition:
             {
                 string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
-                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez la transition sur un clip"); return; }
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("DÃ©posez la transition sur un clip"); return; }
                 SelectTimelineClip(clipId);
                 Exec("timeline.set_transition", new { clipId, edge = ev.TransitionEdge, type = payload.Id, durationSeconds = 0.65 });
-                string edgeLabel = ev.TransitionEdge == "out" ? "sortie" : "entrée";
-                ShowToast($"Transition « {payload.Label} » ({edgeLabel}) appliquée");
+                string edgeLabel = ev.TransitionEdge == "out" ? "sortie" : "entrÃ©e";
+                ShowToast($"Transition Â« {payload.Label} Â» ({edgeLabel}) appliquÃ©e");
                 break;
             }
             case StudioDragKind.Lut:
@@ -2341,25 +2347,25 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
                 if (!string.IsNullOrWhiteSpace(clipId)) SelectTimelineClip(clipId);
                 Exec("color.set_lut", new { target = string.IsNullOrWhiteSpace(clipId) ? "master" : "clip", clipId, lutId = payload.Id, intensity = LutIntensity });
-                ShowToast($"Filtre « {payload.Label} » appliqué");
+                ShowToast($"Filtre Â« {payload.Label} Â» appliquÃ©");
                 break;
             }
             case StudioDragKind.Effect:
             {
                 string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
-                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez l'effet sur un clip"); return; }
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("DÃ©posez l'effet sur un clip"); return; }
                 SelectTimelineClip(clipId);
                 Exec("effect.add", new { target = "clip", clipId, effectType = payload.Id });
-                ShowToast($"Effet « {payload.Label} » ajouté au clip");
+                ShowToast($"Effet Â« {payload.Label} Â» ajoutÃ© au clip");
                 break;
             }
             case StudioDragKind.Motion:
             {
                 string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
-                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez l'animation sur un clip"); return; }
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("DÃ©posez l'animation sur un clip"); return; }
                 SelectTimelineClip(clipId);
                 Exec("timeline.set_motion_preset", new { clipId, preset = payload.Id, intensity = 0.75f });
-                ShowToast($"Animation « {payload.Label} » appliquée");
+                ShowToast($"Animation Â« {payload.Label} Â» appliquÃ©e");
                 break;
             }
         }
@@ -2372,17 +2378,17 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             if (payload.Kind == StudioDragKind.PhotoFilter && Enum.TryParse<PhotoFilterPreset>(payload.Id, true, out var pf))
             {
                 Exec("photo.apply_filter_preset", new { preset = pf.ToString() });
-                ShowToast($"Filtre photo « {payload.Label} » appliqué");
+                ShowToast($"Filtre photo Â« {payload.Label} Â» appliquÃ©");
             }
             else if (payload.Kind == StudioDragKind.Lut)
             {
                 Exec("color.set_lut", new { target = "photo", lutId = payload.Id, intensity = LutIntensity });
-                ShowToast($"LUT « {payload.Label} » appliquée à la photo");
+                ShowToast($"LUT Â« {payload.Label} Â» appliquÃ©e Ã  la photo");
             }
             else if (payload.Kind == StudioDragKind.Effect)
             {
                 Exec("effect.add", new { target = "photo", effectType = payload.Id });
-                ShowToast($"Effet GPU « {payload.Label} » appliqué à la photo");
+                ShowToast($"Effet GPU Â« {payload.Label} Â» appliquÃ© Ã  la photo");
             }
             return;
         }
@@ -2413,7 +2419,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (placed > 0)
         {
             IsWelcomeHubOpen = false;
-            ShowToast(placed == 1 ? "Média importé et déposé sur la timeline" : $"{placed} médias déposés sur la timeline");
+            ShowToast(placed == 1 ? "MÃ©dia importÃ© et dÃ©posÃ© sur la timeline" : $"{placed} mÃ©dias dÃ©posÃ©s sur la timeline");
         }
     }
 
@@ -2444,7 +2450,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (imported > 0)
         {
             IsWelcomeHubOpen = false;
-            ShowToast(imported == 1 ? $"« {Path.GetFileName(files[0])} » importé" : $"{imported} fichiers importés");
+            ShowToast(imported == 1 ? $"Â« {Path.GetFileName(files[0])} Â» importÃ©" : $"{imported} fichiers importÃ©s");
         }
     }
 
@@ -2477,20 +2483,20 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (ext == ".ocproj")
         {
             OpenProjectFile(file);
-            ShowToast($"Projet « {Path.GetFileNameWithoutExtension(file)} » ouvert");
+            ShowToast($"Projet Â« {Path.GetFileNameWithoutExtension(file)} Â» ouvert");
             return Task.FromResult(true);
         }
         if (ext == ".cube")
         {
             LoadCubeLutFile(file);
-            ShowToast($"LUT .cube « {Path.GetFileName(file)} » appliquée");
+            ShowToast($"LUT .cube Â« {Path.GetFileName(file)} Â» appliquÃ©e");
             return Task.FromResult(true);
         }
         if (ext == ".srt")
         {
             ImportInterchange("srt", file);
             IsWelcomeHubOpen = false;
-            ShowToast($"Sous-titres « {Path.GetFileName(file)} » importés");
+            ShowToast($"Sous-titres Â« {Path.GetFileName(file)} Â» importÃ©s");
             return Task.FromResult(true);
         }
         if (ext == ".sksl")
@@ -2499,7 +2505,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             Directory.CreateDirectory(dstDir);
             File.Copy(file, Path.Combine(dstDir, Path.GetFileName(file)), overwrite: true);
             GlTransitionsSksl.LoadCustomTransitionsFromDirectory(dstDir);
-            ShowToast($"Shader transition « {Path.GetFileName(file)} » chargé");
+            ShowToast($"Shader transition Â« {Path.GetFileName(file)} Â» chargÃ©");
             return Task.FromResult(true);
         }
         return Task.FromResult(false);
@@ -2541,7 +2547,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(baseDir))
             baseDir = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         ExportOutputPath = Path.Combine(baseDir, $"OpenCraft_Render{ext}");
-        StatusMessage = $"Préréglage '{preset.Title}' appliqué.";
+        StatusMessage = $"PrÃ©rÃ©glage '{preset.Title}' appliquÃ©.";
     }
 
     [RelayCommand]
@@ -2602,7 +2608,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         ProjectLibraryService.SaveDraft(Session.Project, ActiveWorkspace.ToString(), writeAutosaveBackup: true);
         SaveCurrentDraftThumbnailNow();
         RefreshDraftProjects();
-        StatusMessage = $"Projet enregistré : {path}";
+        StatusMessage = $"Projet enregistrÃ© : {path}";
     }
 
     public bool TrySaveCurrentDraft()
@@ -2611,7 +2617,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         ProjectLibraryService.SaveDraft(Session.Project, ActiveWorkspace.ToString(), writeAutosaveBackup: true);
         SaveCurrentDraftThumbnailNow();
         RefreshDraftProjects();
-        StatusMessage = $"Projet enregistré ({DateTime.Now:HH:mm:ss})";
+        StatusMessage = $"Projet enregistrÃ© ({DateTime.Now:HH:mm:ss})";
         return true;
     }
 
@@ -2717,7 +2723,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         _watchFolder.MediaArrived += path => Dispatcher.UIThread.Post(async () =>
         {
             await ImportMediaFileAsync(path);
-            WatchFolderStatusText = $"Importé auto : {Path.GetFileName(path)}";
+            WatchFolderStatusText = $"ImportÃ© auto : {Path.GetFileName(path)}";
         });
     }
 
@@ -2804,7 +2810,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             try
             {
                 _osc.Start(OscListenPort, OscFeedbackPort);
-                OscToggleLabel = "Arrêter OSC";
+                OscToggleLabel = "ArrÃªter OSC";
             }
             catch (Exception ex) { OscStatusText = $"Erreur OSC : {ex.Message}"; }
         }
@@ -2816,8 +2822,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (_deckServer.IsRunning)
         {
             _deckServer.Stop();
-            RemoteDeckStatusText = "Web Deck arrêté";
-            RemoteDeckToggleLabel = "Démarrer Deck";
+            RemoteDeckStatusText = "Web Deck arrÃªtÃ©";
+            RemoteDeckToggleLabel = "DÃ©marrer Deck";
         }
         else
         {
@@ -2831,7 +2837,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 RemoteDeckStatusText = _deckServer.LanEnabled
                     ? $"Companion LAN actif sur {_deckServer.LanCompanionUrl}"
                     : $"Actif localement sur {_deckServer.BaseUrl} (PIN {RemoteDeckPin})";
-                RemoteDeckToggleLabel = "Arrêter Deck";
+                RemoteDeckToggleLabel = "ArrÃªter Deck";
                 RefreshCompanionQrBitmap();
             }
             catch (Exception ex) { RemoteDeckStatusText = $"Erreur Deck : {ex.Message}"; }
@@ -2852,7 +2858,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         foreach (var d in MidiControlSurface.ListDevices())
             MidiDevices.Add(d);
         SelectedMidiDevice = MidiDevices.FirstOrDefault();
-        MidiStatusText = MidiDevices.Count > 0 ? $"{MidiDevices.Count} contrôleur(s) MIDI" : "Aucun périphérique MIDI";
+        MidiStatusText = MidiDevices.Count > 0 ? $"{MidiDevices.Count} contrÃ´leur(s) MIDI" : "Aucun pÃ©riphÃ©rique MIDI";
     }
 
     [RelayCommand]
@@ -2866,7 +2872,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         else
         {
             int idx = SelectedMidiDevice?.Index ?? 0;
-            if (_midi.Start(idx)) MidiToggleLabel = "Déconnecter MIDI";
+            if (_midi.Start(idx)) MidiToggleLabel = "DÃ©connecter MIDI";
         }
     }
 
@@ -2881,7 +2887,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         else
         {
             _watchFolder.StartWatch(WatchFolderPath);
-            WatchFolderToggleLabel = _watchFolder.IsWatching ? "Arrêter" : "Surveiller";
+            WatchFolderToggleLabel = _watchFolder.IsWatching ? "ArrÃªter" : "Surveiller";
         }
     }
 
@@ -2892,8 +2898,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         foreach (var f in CameraWatchFolderService.ScanCameraCards())
             DetectedCameraFiles.Add(f);
         WatchFolderStatusText = DetectedCameraFiles.Count > 0
-            ? $"{DetectedCameraFiles.Count} rush(s) caméra détecté(s)"
-            : "Aucune carte caméra détectée (DCIM/M4ROOT/BMD)";
+            ? $"{DetectedCameraFiles.Count} rush(s) camÃ©ra dÃ©tectÃ©(s)"
+            : "Aucune carte camÃ©ra dÃ©tectÃ©e (DCIM/M4ROOT/BMD)";
     }
 
     [RelayCommand]
