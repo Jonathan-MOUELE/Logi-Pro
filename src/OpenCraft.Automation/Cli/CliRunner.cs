@@ -111,13 +111,18 @@ public static class CliRunner
             {
                 string? draftsDir = GetOption(args, "--drafts-dir");
                 string? presetsDir = GetOption(args, "--presets-dir");
-                var cfg = AppWorkspaceConfig.LoadOrDefault();
+                string? configDir = GetOption(args, "--config-dir");
+                string? configFile = !string.IsNullOrWhiteSpace(configDir)
+                    ? Path.Combine(configDir, "config.json")
+                    : null;
+
+                var cfg = AppWorkspaceConfig.LoadOrDefault(configFile);
                 if (!string.IsNullOrWhiteSpace(draftsDir)) cfg.BaseDraftsFolder = draftsDir;
                 if (!string.IsNullOrWhiteSpace(presetsDir)) cfg.PresetsFolder = presetsDir;
                 cfg.WorkspaceConfigured = true;
                 PresetDirectoryInitializer.EnsureInitialized(cfg);
                 GlTransitionsSksl.ExportStarterCustomShaders(Path.Combine(cfg.PresetsFolder, "Transitions"));
-                cfg.Save();
+                cfg.Save(configFile);
                 await stdout.WriteLineAsync($"Workspace prêt : Drafts='{cfg.BaseDraftsFolder}', Presets='{cfg.PresetsFolder}'");
                 return 0;
             }

@@ -18,6 +18,7 @@ using OpenCraft.Core.Timeline;
 using OpenCraft.Core.Workspace;
 using OpenCraft.Desktop.Controls;
 using OpenCraft.Engine;
+using OpenCraft.Engine.Commands;
 using OpenCraft.Rendering;
 using OpenCraft.Rendering.Compositor;
 using OpenCraft.Rendering.Media;
@@ -232,10 +233,22 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private readonly CameraWatchFolderService _watchFolder = new();
     private AppWorkspaceConfig _workspaceConfig;
     private bool _suppressSync;
+    private readonly object _renderStateLock = new();
     private SKImage? _latestFrame;
     private SKImage? _latestWebcamRaw;
     private SKImage? _latestWebcamGraded;
-    private bool _webcamUpdatePending;
+    private SKImage? _cachedWebcamBg;
+    private string? _cachedWebcamBgPath;
+    private int _renderDirty;
+    private int _renderRunning;
+    private int _webcamBusy;
+    private string _lastMediaSignature = string.Empty;
+    private int _lutsLoaded;
+    private int _photoFiltersLoaded;
+    private int _textThumbsLoaded;
+    private int _effectThumbsLoaded;
+    private int _transitionThumbsLoaded;
+    private bool _disposed;
 
     public StudioSession Session { get; }
 
@@ -285,6 +298,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _draftCountLabel = "Projets (0)";
     [ObservableProperty] private bool _hasNoDraftProjects = true;
     [ObservableProperty] private bool _isMediaBinEmpty = true;
+    [ObservableProperty] private bool _isTimelineEmpty = true;
+    [ObservableProperty] private bool _hasSelectedClip;
+    [ObservableProperty] private bool _isPhotoBlank = true;
     [ObservableProperty] private string _commandSearchQuery = string.Empty;
     [ObservableProperty] private string _commandJsonArgs = "{}";
     [ObservableProperty] private int _selectedAspectIndex;
@@ -390,12 +406,12 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     // Webcam Live
     [ObservableProperty] private WebcamDeviceInfo? _selectedWebcamDevice;
     [ObservableProperty] private bool _isWebcamActive;
-    [ObservableProperty] private string _webcamStatus = "Caméra prête";
-    [ObservableProperty] private bool _webcamChromaKeyEnabled = true;
+    [ObservableProperty] private string _webcamStatus = "Caméra arrêtée — sélectionnez une source puis cliquez Démarrer";
+    [ObservableProperty] private bool _webcamChromaKeyEnabled;
     [ObservableProperty] private float _webcamChromaSimilarity = 0.30f;
     [ObservableProperty] private bool _webcamPortraitGlowEnabled;
-    [ObservableProperty] private string _webcamLutId = BuiltInLuts.Kodak2383Id;
-    [ObservableProperty] private string _webcamBackgroundPreset = SampleAssetCatalog.AlpineFile;
+    [ObservableProperty] private string _webcamLutId = "";
+    [ObservableProperty] private string _webcamBackgroundPreset = "";
 
     // Export
     [ObservableProperty] private string _exportOutputPath = "";
@@ -498,6 +514,14 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public bool IsExportWorkspace => ActiveWorkspace == WorkspaceTab.Export;
     public bool IsPhotoCropMode => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool == PhotoToolMode.Crop;
     public bool IsPhotoInteractionEnabled => ActiveWorkspace == WorkspaceTab.Photo;
+    public bool IsStudioHeaderVisible => !IsWelcomeHubOpen;
+    public string PlayPauseIcon => IsPlaying ? "pause" : "play";
+    public bool IsSelectToolActive => TimelineTool == TimelineToolMode.Select;
+    public bool IsRazorToolActive => TimelineTool == TimelineToolMode.Razor;
+    public bool IsBrushToolActive => PhotoTool == PhotoToolMode.Brush;
+    public bool IsEraserToolActive => PhotoTool == PhotoToolMode.Eraser;
+    public bool IsMaskToolActive => PhotoTool == PhotoToolMode.MaskBrush;
+    public bool IsCropToolActive => PhotoTool == PhotoToolMode.Crop;
 
     public StudioViewModel()
     {
@@ -515,9 +539,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
         // Start cleanly with an EMPTY project (0 clips, 0 demo media)
         Session = new StudioSession(new RenderingExportService(_compositor), StudioSession.CreateEmptyProject("Sans titre"));
-        Session.ProjectChanged += (_, _) =>
+        Session.ProjectChanged += (_, ev) =>
         {
-            RefreshAllFromSession();
+            RefreshAllFromSession(ev.CommandId);
             RenderCurrentFrame();
         };
 
@@ -538,8 +562,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             .Select(t => new EffectCatalogItemVm(t, EffectNode.GetDisplayName(t), t switch
             {
                 EffectType.ChromaKey or EffectType.PortraitGlow => "Studio & Fond Vert",
-                EffectType.HalationGlow or EffectType.LightLeak or EffectType.FilmGrain or EffectType.Vignette => "Cinéma & Lumière",
-                EffectType.GlitchRgbSplit or EffectType.ChromaticAberration or EffectType.RadialZoomBlur => "Dynamique & Viral",
+                EffectType.HalationGlow or EffectType.LightLeak or EffectType.FilmGrain or EffectType.Vignette
+                    or EffectType.AnamorphicFlare or EffectType.CinematicLetterbox or EffectType.SplitToningPro => "Cinéma & Lumière",
+                EffectType.GlitchRgbSplit or EffectType.ChromaticAberration or EffectType.RadialZoomBlur
+                    or EffectType.VhsRetroTape or EffectType.DirectionalMotionBlur or EffectType.MirrorSymmetry => "Dynamique & Viral",
                 _ => "Optique & Retouche"
             }))
             .ToList();
@@ -568,8 +594,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
         CommandCount = Session.Registry.GetAllDescriptors().Count;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
-            ? "Encodeur vidéo prêt"
-            : "Export PNG prêt";
+            ? "FFmpeg prêt (MP4/MOV/WebM)"
+            : "Export PNG/JPEG natif (FFmpeg absent)";
 
         ExportOutputPath = Session.Project.ExportSettings.OutputPath;
         RefreshDraftProjects();
@@ -578,38 +604,74 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         RefreshCommandFilter();
         RefreshAllFromSession();
         RenderCurrentFrame();
-        _ = PopulateGalleryThumbnailsAsync();
     }
 
-    private async Task PopulateGalleryThumbnailsAsync()
+    private void EnsureThumbnailsForContext()
     {
-        await Task.Run(() =>
+        if (IsWelcomeHubOpen) return;
+
+        if (ActiveWorkspace == WorkspaceTab.Photo)
+            LoadGroupOnce(ref _photoFiltersLoaded, () =>
+            {
+                foreach (var pf in PhotoFilters)
+                {
+                    if (_disposed) return;
+                    PostBitmap(ThumbnailPreviewGenerator.RenderPhotoFilterThumbnailPng(pf.Preset, _compositor), bmp => pf.Thumbnail = bmp);
+                    Thread.Sleep(5);
+                }
+            });
+
+        if (ActiveWorkspace == WorkspaceTab.Color || (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 3))
+            LoadGroupOnce(ref _lutsLoaded, () =>
+            {
+                foreach (var lut in BuiltInLutPresets)
+                {
+                    if (_disposed) return;
+                    PostBitmap(ThumbnailPreviewGenerator.RenderLutThumbnailPng(lut.Id, _compositor), bmp => lut.Thumbnail = bmp);
+                    Thread.Sleep(5);
+                }
+            });
+
+        if (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 1)
+            LoadGroupOnce(ref _textThumbsLoaded, () =>
+            {
+                foreach (var txt in AllTextTemplateVms)
+                {
+                    if (_disposed) return;
+                    PostBitmap(ThumbnailPreviewGenerator.RenderTextPresetThumbnailPng(txt.PresetId), bmp => txt.Thumbnail = bmp);
+                    Thread.Sleep(5);
+                }
+            });
+
+        if (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 2)
+            LoadGroupOnce(ref _transitionThumbsLoaded, () =>
+            {
+                foreach (var tr in AllTransitionVms)
+                {
+                    if (_disposed) return;
+                    PostBitmap(ThumbnailPreviewGenerator.RenderTransitionThumbnailPng(tr.Type), bmp => tr.Thumbnail = bmp);
+                    Thread.Sleep(4);
+                }
+            });
+
+        if (ActiveWorkspace == WorkspaceTab.Effects || (ActiveWorkspace == WorkspaceTab.Edit && EditDrawerTabIndex == 4))
+            LoadGroupOnce(ref _effectThumbsLoaded, () =>
+            {
+                foreach (var fx in AllEffectCatalogVms)
+                {
+                    if (_disposed) return;
+                    PostBitmap(ThumbnailPreviewGenerator.RenderEffectThumbnailPng(fx.Type), bmp => fx.Thumbnail = bmp);
+                    Thread.Sleep(5);
+                }
+            });
+    }
+
+    private static void LoadGroupOnce(ref int flag, Action work)
+    {
+        if (Interlocked.CompareExchange(ref flag, 1, 0) != 0) return;
+        _ = Task.Run(() =>
         {
-            foreach (var lut in BuiltInLutPresets)
-            {
-                var bytes = ThumbnailPreviewGenerator.RenderLutThumbnailPng(lut.Id, _compositor);
-                PostBitmap(bytes, bmp => lut.Thumbnail = bmp);
-            }
-            foreach (var pf in PhotoFilters)
-            {
-                var bytes = ThumbnailPreviewGenerator.RenderPhotoFilterThumbnailPng(pf.Preset, _compositor);
-                PostBitmap(bytes, bmp => pf.Thumbnail = bmp);
-            }
-            foreach (var txt in AllTextTemplateVms)
-            {
-                var bytes = ThumbnailPreviewGenerator.RenderTextPresetThumbnailPng(txt.PresetId);
-                PostBitmap(bytes, bmp => txt.Thumbnail = bmp);
-            }
-            foreach (var fx in AllEffectCatalogVms)
-            {
-                var bytes = ThumbnailPreviewGenerator.RenderEffectThumbnailPng(fx.Type);
-                PostBitmap(bytes, bmp => fx.Thumbnail = bmp);
-            }
-            foreach (var tr in AllTransitionVms)
-            {
-                var bytes = ThumbnailPreviewGenerator.RenderTransitionThumbnailPng(tr.Type);
-                PostBitmap(bytes, bmp => tr.Thumbnail = bmp);
-            }
+            try { work(); } catch { }
         });
     }
 
@@ -621,6 +683,22 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             assign(new Bitmap(ms));
         }, DispatcherPriority.Background);
     }
+
+    partial void OnIsWelcomeHubOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsStudioHeaderVisible));
+        if (!value) EnsureThumbnailsForContext();
+    }
+
+    partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayPauseIcon));
+
+    partial void OnTimelineToolChanged(TimelineToolMode value)
+    {
+        OnPropertyChanged(nameof(IsSelectToolActive));
+        OnPropertyChanged(nameof(IsRazorToolActive));
+    }
+
+    partial void OnEditDrawerTabIndexChanged(int value) => EnsureThumbnailsForContext();
 
     partial void OnActiveWorkspaceChanged(WorkspaceTab value)
     {
@@ -637,9 +715,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (value == WorkspaceTab.Photo) ColorTargetIndex = 2;
         else if (ColorTargetIndex == 2) ColorTargetIndex = 0;
 
-        if (value == WorkspaceTab.Webcam && !IsWebcamActive) StartStopWebcam();
-        else if (value != WorkspaceTab.Webcam && IsWebcamActive) StopWebcam();
+        if (value != WorkspaceTab.Webcam && IsWebcamActive) StopWebcam();
 
+        EnsureThumbnailsForContext();
         SyncEffectsList();
         SyncColorDeck();
         RenderCurrentFrame();
@@ -661,7 +739,14 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     partial void OnTransitionSearchQueryChanged(string value) => RefreshFilteredGalleries();
     partial void OnSelectedTextCategoryChanged(string value) => RefreshFilteredGalleries();
     partial void OnSelectedEffectCategoryChanged(string value) => RefreshFilteredGalleries();
-    partial void OnPhotoToolChanged(PhotoToolMode value) => OnPropertyChanged(nameof(IsPhotoCropMode));
+    partial void OnPhotoToolChanged(PhotoToolMode value)
+    {
+        OnPropertyChanged(nameof(IsPhotoCropMode));
+        OnPropertyChanged(nameof(IsBrushToolActive));
+        OnPropertyChanged(nameof(IsEraserToolActive));
+        OnPropertyChanged(nameof(IsMaskToolActive));
+        OnPropertyChanged(nameof(IsCropToolActive));
+    }
     partial void OnShowSplitComparisonChanged(bool value) => RenderCurrentFrame();
     partial void OnSplitPositionChanged(float value) => RenderCurrentFrame();
     partial void OnColorTargetIndexChanged(int value) => SyncColorDeck();
@@ -712,7 +797,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RefreshAllFromSession()
+    private void RefreshAllFromSession(string? commandId = null)
     {
         _suppressSync = true;
         try
@@ -728,6 +813,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             ProjectRatioTag = MediaFormats.GetRatioTag(p.Timeline.AspectRatio);
             ExportWidth = p.Timeline.Width;
             ExportHeight = p.Timeline.Height;
+            IsTimelineEmpty = p.Timeline.Tracks.Sum(t => t.Clips.Count) == 0;
 
             for (int i = 0; i < AspectRatioOptions.Count; i++)
                 if (AspectRatioOptions[i].Preset == p.Timeline.AspectRatio) { SelectedAspectIndex = i; break; }
@@ -735,27 +821,37 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             for (int i = 0; i < PreviewQualityOptions.Count; i++)
                 if (PreviewQualityOptions[i].Quality == p.Timeline.PreviewQuality) { SelectedQualityIndex = i; break; }
 
-            MediaItems.Clear();
-            foreach (var m in p.MediaBin)
+            string mediaSig = string.Join("|", p.MediaBin.Select(m => $"{m.Id}:{m.FilePath}"));
+            if (!string.Equals(mediaSig, _lastMediaSignature, StringComparison.Ordinal))
             {
-                var item = new MediaItemVm
+                _lastMediaSignature = mediaSig;
+                MediaItems.Clear();
+                foreach (var m in p.MediaBin)
                 {
-                    Id = m.Id,
-                    Name = m.Name,
-                    Subtitle = $"{m.Width}×{m.Height} • {m.DurationSeconds:F1}s",
-                    Kind = m.Kind
-                };
-                MediaItems.Add(item);
-                var mCopy = m;
-                _ = Task.Run(() =>
-                {
-                    var bytes = ThumbnailPreviewGenerator.RenderMediaThumbnailPng(mCopy);
-                    PostBitmap(bytes, bmp => item.Thumbnail = bmp);
-                });
+                    var item = new MediaItemVm
+                    {
+                        Id = m.Id,
+                        Name = m.Name,
+                        Subtitle = $"{m.Width}×{m.Height} • {m.DurationSeconds:F1}s",
+                        Kind = m.Kind
+                    };
+                    MediaItems.Add(item);
+                    var mCopy = m;
+                    _ = Task.Run(() =>
+                    {
+                        try
+                        {
+                            var bytes = ThumbnailPreviewGenerator.RenderMediaThumbnailPng(mCopy);
+                            PostBitmap(bytes, bmp => item.Thumbnail = bmp);
+                        }
+                        catch { }
+                    });
+                }
             }
             IsMediaBinEmpty = MediaItems.Count == 0;
 
             var clip = p.Timeline.FindClip(p.Timeline.SelectedClipId, out _);
+            HasSelectedClip = clip != null;
             if (clip != null)
             {
                 SelectedClipName = clip.Name;
@@ -788,6 +884,11 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             var doc = p.GetActivePhotoDocument();
             if (doc != null)
             {
+                IsPhotoBlank = !doc.Layers.Any(l =>
+                    !string.IsNullOrWhiteSpace(l.SourceFilePath)
+                    || !string.IsNullOrWhiteSpace(l.ProceduralPreset)
+                    || l.Kind == PhotoLayerKind.Text
+                    || l.Strokes.Count > 0);
                 for (int i = doc.Layers.Count - 1; i >= 0; i--)
                 {
                     var l = doc.Layers[i];
@@ -827,7 +928,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             }
 
             SyncColorDeck();
-            SyncEffectsList();
+            if (!string.Equals(commandId, "effect.set_param", StringComparison.OrdinalIgnoreCase))
+                SyncEffectsList();
             TimelineUpdated?.Invoke(this, EventArgs.Empty);
         }
         finally
@@ -939,50 +1041,81 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     public void RenderCurrentFrame()
     {
-        try
+        if (_disposed) return;
+        Interlocked.Exchange(ref _renderDirty, 1);
+        if (Interlocked.CompareExchange(ref _renderRunning, 1, 0) != 0) return;
+
+        _ = Task.Run(() =>
         {
-            bool showPhoto = ActiveWorkspace == WorkspaceTab.Photo || (ActiveWorkspace == WorkspaceTab.Color && ColorTargetIndex == 2);
-            SKImage rendered;
-            if (showPhoto)
+            try
             {
-                var doc = Session.Project.GetActivePhotoDocument();
-                if (doc == null) return;
-                rendered = _compositor.RenderPhotoDocument(doc);
-                if (ShowSplitComparison)
+                while (!_disposed && Interlocked.Exchange(ref _renderDirty, 0) != 0)
                 {
-                    using var orig = _compositor.RenderPhotoDocument(doc, bypassGrade: true);
-                    var split = SkiaFrameCompositor.RenderSplitComparison(rendered, orig, SplitPosition);
-                    rendered.Dispose();
-                    rendered = split;
+                    bool showPhoto = ActiveWorkspace == WorkspaceTab.Photo || (ActiveWorkspace == WorkspaceTab.Color && ColorTargetIndex == 2);
+                    bool splitComp = ShowSplitComparison;
+                    float splitPos = SplitPosition;
+                    bool needScopes = ActiveWorkspace == WorkspaceTab.Color;
+
+                    ProjectDocument projectSnap;
+                    lock (_renderStateLock)
+                    {
+                        projectSnap = Session.Project.Clone();
+                    }
+
+                    SKImage? rendered = null;
+                    if (showPhoto)
+                    {
+                        var doc = projectSnap.GetActivePhotoDocument();
+                        if (doc == null) continue;
+                        rendered = _compositor.RenderPhotoDocument(doc);
+                        if (splitComp)
+                        {
+                            using var orig = _compositor.RenderPhotoDocument(doc, bypassGrade: true);
+                            var split = SkiaFrameCompositor.RenderSplitComparison(rendered, orig, splitPos);
+                            rendered.Dispose();
+                            rendered = split;
+                        }
+                    }
+                    else
+                    {
+                        double t = projectSnap.Timeline.PlayheadSeconds;
+                        rendered = _compositor.RenderTimelineFrame(projectSnap, t);
+                        if (splitComp)
+                        {
+                            using var orig = _compositor.RenderTimelineFrame(projectSnap, t, bypassGrade: true);
+                            var split = SkiaFrameCompositor.RenderSplitComparison(rendered, orig, splitPos);
+                            rendered.Dispose();
+                            rendered = split;
+                        }
+                    }
+
+                    VideoScopeData? scopes = needScopes && rendered != null
+                        ? VideoScopeAnalyzer.Analyze(rendered)
+                        : null;
+
+                    var readyImg = rendered;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_disposed) { readyImg?.Dispose(); return; }
+                        _latestFrame?.Dispose();
+                        _latestFrame = readyImg;
+                        FrameRendered?.Invoke(this, readyImg);
+                        if (scopes != null)
+                            ScopesUpdated?.Invoke(this, scopes);
+                    }, DispatcherPriority.Render);
                 }
             }
-            else
+            catch (Exception ex)
             {
-                double t = Session.Project.Timeline.PlayheadSeconds;
-                rendered = _compositor.RenderTimelineFrame(Session.Project, t);
-                if (ShowSplitComparison)
-                {
-                    using var orig = _compositor.RenderTimelineFrame(Session.Project, t, bypassGrade: true);
-                    var split = SkiaFrameCompositor.RenderSplitComparison(rendered, orig, SplitPosition);
-                    rendered.Dispose();
-                    rendered = split;
-                }
+                Dispatcher.UIThread.Post(() => StatusMessage = $"Erreur rendu : {ex.Message}");
             }
-
-            _latestFrame?.Dispose();
-            _latestFrame = rendered;
-            FrameRendered?.Invoke(this, rendered);
-
-            if (ActiveWorkspace == WorkspaceTab.Color)
+            finally
             {
-                var scopes = VideoScopeAnalyzer.Analyze(rendered);
-                ScopesUpdated?.Invoke(this, scopes);
+                Interlocked.Exchange(ref _renderRunning, 0);
+                if (!_disposed && Volatile.Read(ref _renderDirty) != 0)
+                    RenderCurrentFrame();
             }
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Erreur rendu : {ex.Message}";
-        }
+        });
     }
 
     private void OnPlaybackTick()
@@ -1010,27 +1143,33 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     private void OnWebcamRawFrame(SKImage raw)
     {
+        if (_disposed || Interlocked.CompareExchange(ref _webcamBusy, 1, 0) != 0) return;
+
         var info = new SKImageInfo(raw.Width, raw.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var surface = SKSurface.Create(info);
         surface.Canvas.DrawImage(raw, 0, 0);
         var copy = surface.Snapshot();
-        _latestWebcamRaw?.Dispose();
-        _latestWebcamRaw = copy;
 
-        if (_webcamUpdatePending) return;
-        _webcamUpdatePending = true;
-
-        Dispatcher.UIThread.Post(() =>
+        _ = Task.Run(() =>
         {
-            _webcamUpdatePending = false;
-            RenderWebcamComposite();
+            try
+            {
+                _latestWebcamRaw?.Dispose();
+                _latestWebcamRaw = copy;
+                RenderWebcamCompositeOffThread();
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _webcamBusy, 0);
+            }
         });
     }
 
-    private void RenderWebcamComposite()
+    private void RenderWebcamCompositeOffThread()
     {
         var src = _latestWebcamRaw;
-        if (src == null) return;
+        if (src == null || _disposed) return;
 
         var effects = new List<EffectNode>();
         if (WebcamChromaKeyEnabled)
@@ -1042,40 +1181,71 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         if (WebcamPortraitGlowEnabled)
             effects.Add(EffectNode.CreateDefault(EffectType.PortraitGlow));
 
-        var grade = new ColorGradeSettings { LutId = WebcamLutId, LutIntensity = 0.75f };
+        var grade = new ColorGradeSettings { LutId = string.IsNullOrWhiteSpace(WebcamLutId) ? null : WebcamLutId, LutIntensity = 0.75f };
         using var fg = _compositor.ApplyColorGradeAndEffects(src, grade, effects, 0);
 
         SKImage finalImg;
-        if (WebcamChromaKeyEnabled)
+        var info = new SKImageInfo(fg.Width, fg.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var surf = SKSurface.Create(info))
         {
-            using var bg = SampleAssetCatalog.LoadSampleImage(WebcamBackgroundPreset)
-                ?? ProceduralMediaGenerator.RenderProceduralFrame(ProceduralMediaGenerator.CinematicLandscapePreset, fg.Width, fg.Height, 0);
-            var info = new SKImageInfo(fg.Width, fg.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using var surf = SKSurface.Create(info);
-            surf.Canvas.DrawImage(bg, new SKRect(0, 0, fg.Width, fg.Height), new SKSamplingOptions(SKFilterMode.Linear));
-            surf.Canvas.DrawImage(fg, new SKRect(0, 0, fg.Width, fg.Height), new SKSamplingOptions(SKFilterMode.Linear));
-            finalImg = surf.Snapshot();
-        }
-        else
-        {
-            var info = new SKImageInfo(fg.Width, fg.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using var surf = SKSurface.Create(info);
-            surf.Canvas.DrawImage(fg, 0, 0);
+            if (WebcamChromaKeyEnabled)
+            {
+                if (!string.IsNullOrWhiteSpace(WebcamBackgroundPreset) && File.Exists(WebcamBackgroundPreset))
+                {
+                    if (!string.Equals(_cachedWebcamBgPath, WebcamBackgroundPreset, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _cachedWebcamBg?.Dispose();
+                        using var fs = File.OpenRead(WebcamBackgroundPreset);
+                        _cachedWebcamBg = SKImage.FromEncodedData(fs);
+                        _cachedWebcamBgPath = WebcamBackgroundPreset;
+                    }
+                    if (_cachedWebcamBg != null)
+                        surf.Canvas.DrawImage(_cachedWebcamBg, new SKRect(0, 0, fg.Width, fg.Height), new SKSamplingOptions(SKFilterMode.Linear));
+                    else
+                        surf.Canvas.Clear(new SKColor(18, 22, 30));
+                }
+                else
+                {
+                    surf.Canvas.Clear(new SKColor(18, 22, 30));
+                }
+                surf.Canvas.DrawImage(fg, new SKRect(0, 0, fg.Width, fg.Height), new SKSamplingOptions(SKFilterMode.Linear));
+            }
+            else
+            {
+                surf.Canvas.DrawImage(fg, 0, 0);
+            }
             finalImg = surf.Snapshot();
         }
 
-        _latestWebcamGraded?.Dispose();
-        _latestWebcamGraded = finalImg;
-        WebcamFrameRendered?.Invoke(this, finalImg);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) { finalImg.Dispose(); return; }
+            _latestWebcamGraded?.Dispose();
+            _latestWebcamGraded = finalImg;
+            WebcamFrameRendered?.Invoke(this, finalImg);
+        }, DispatcherPriority.Render);
     }
+
+    private void RenderWebcamComposite() => _ = Task.Run(RenderWebcamCompositeOffThread);
 
     private void Exec(string commandId, object? payload = null)
     {
-        JsonElement? el = payload != null
-            ? JsonSerializer.SerializeToElement(payload, ProjectSerializer.JsonOptions)
-            : null;
-        var res = Session.Execute(commandId, el);
-        StatusMessage = res.Message;
+        try
+        {
+            JsonElement? el = payload != null
+                ? JsonSerializer.SerializeToElement(payload, ProjectSerializer.JsonOptions)
+                : null;
+            CommandResult res;
+            lock (_renderStateLock)
+            {
+                res = Session.Execute(commandId, el);
+            }
+            StatusMessage = res.Message;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Erreur : {ex.Message}";
+        }
     }
 
     // Live property hooks
@@ -1236,22 +1406,31 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void RefreshDraftProjects()
     {
-        FilteredDraftProjects.Clear();
-        if (string.IsNullOrWhiteSpace(BaseDraftsFolder)) return;
-
-        var all = ProjectLibraryService.ScanDrafts(BaseDraftsFolder);
-        int activeCount = all.Count(d => !d.InTrash);
-        int trashCount = all.Count(d => d.InTrash);
-        DraftCountLabel = ShowTrashProjects ? $"Corbeille ({trashCount})" : $"Projets ({activeCount})";
-
+        string folder = BaseDraftsFolder;
+        bool showTrash = ShowTrashProjects;
         string q = ProjectSearchQuery.Trim();
-        foreach (var d in all)
+        if (string.IsNullOrWhiteSpace(folder)) return;
+
+        _ = Task.Run(() =>
         {
-            if (d.InTrash != ShowTrashProjects) continue;
-            if (!string.IsNullOrEmpty(q) && !d.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
-            FilteredDraftProjects.Add(new DraftProjectVm(d));
-        }
-        HasNoDraftProjects = FilteredDraftProjects.Count == 0;
+            var all = ProjectLibraryService.ScanDrafts(folder);
+            int activeCount = all.Count(d => !d.InTrash);
+            int trashCount = all.Count(d => d.InTrash);
+            var filtered = all
+                .Where(d => d.InTrash == showTrash && (string.IsNullOrEmpty(q) || d.Name.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                .Select(d => new DraftProjectVm(d))
+                .ToList();
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed) return;
+                DraftCountLabel = showTrash ? $"Corbeille ({trashCount})" : $"Projets ({activeCount})";
+                FilteredDraftProjects.Clear();
+                foreach (var item in filtered)
+                    FilteredDraftProjects.Add(item);
+                HasNoDraftProjects = FilteredDraftProjects.Count == 0;
+            });
+        });
     }
 
     [RelayCommand]
@@ -1609,6 +1788,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private void ClearWebcamBackground()
+    {
+        WebcamBackgroundPreset = "";
+        RenderWebcamComposite();
+    }
+
+    [RelayCommand]
     private void CaptureWebcamToPhoto()
     {
         var img = _latestWebcamGraded;
@@ -1768,6 +1954,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
 
         var probe = await FfmpegBridge.ProbeMediaAsync(effectivePath);
+        int beforeCount = Session.Project.MediaBin.Count;
+        bool wasTimelineEmpty = Session.Project.Timeline.Tracks.Sum(t => t.Clips.Count) == 0;
+
         Exec("media.import", new
         {
             filePath = effectivePath,
@@ -1777,6 +1966,14 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             durationSeconds = probe.DurationSeconds,
             hasAudio = probe.HasAudio
         });
+
+        // Auto-place first imported clip on timeline so user immediately sees their footage in Player
+        if (wasTimelineEmpty && Session.Project.MediaBin.Count > beforeCount)
+        {
+            var added = Session.Project.MediaBin[^1];
+            Exec("timeline.add_clip", new { assetId = added.Id, startSeconds = 0.0 });
+        }
+
         IsWelcomeHubOpen = false;
     }
 
@@ -2016,6 +2213,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
         _playbackTimer.Stop();
         _autoSaveTimer.Stop();
         _osc.Dispose();
@@ -2026,6 +2224,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         _latestFrame?.Dispose();
         _latestWebcamRaw?.Dispose();
         _latestWebcamGraded?.Dispose();
+        _cachedWebcamBg?.Dispose();
         FfmpegBridge.ClearCache();
     }
 }

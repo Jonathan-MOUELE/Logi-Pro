@@ -24,14 +24,15 @@ public enum TimelineToolMode
 /// </summary>
 public sealed class TimelineCanvasControl : Control
 {
-    private const float HeaderWidth = 148f;
-    private const float RulerHeight = 28f;
-    private const float TrackHeight = 50f;
-    private const float TrackGap = 4f;
+    private const float HeaderWidth = 182f;
+    private const float RulerHeight = 26f;
+    private const float TrackHeight = 36f;
+    private const float TrackGap = 3f;
 
     private TimelineModel? _timeline;
     private List<MediaAsset> _mediaBin = [];
     private double _scrollOffsetSeconds;
+    private float _verticalScrollPx;
 
     private enum DragKind { None, Scrub, MoveClip, TrimLeft, TrimRight }
     private DragKind _dragKind = DragKind.None;
@@ -123,6 +124,14 @@ public sealed class TimelineCanvasControl : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            double factor = e.Delta.Y > 0 ? 1.15 : 0.87;
+            ZoomLevel = Math.Clamp(ZoomLevel * factor, 20.0, 400.0);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
         {
             double delta = Math.Abs(e.Delta.X) > 0 ? e.Delta.X : e.Delta.Y;
@@ -131,10 +140,12 @@ public sealed class TimelineCanvasControl : Control
             e.Handled = true;
             return;
         }
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || Math.Abs(e.Delta.Y) > 0)
+        if (_timeline != null)
         {
-            double factor = e.Delta.Y > 0 ? 1.15 : 0.87;
-            ZoomLevel = Math.Clamp(ZoomLevel * factor, 20.0, 400.0);
+            float contentH = _timeline.Tracks.Count * (TrackHeight + TrackGap);
+            float viewH = Math.Max(1f, (float)Bounds.Height - RulerHeight);
+            float maxScroll = Math.Max(0f, contentH - viewH + 12f);
+            _verticalScrollPx = Math.Clamp(_verticalScrollPx - (float)e.Delta.Y * 28f, 0f, maxScroll);
             InvalidateVisual();
             e.Handled = true;
         }
@@ -150,13 +161,13 @@ public sealed class TimelineCanvasControl : Control
         // Track header interactive buttons (Lock / Visible / Mute)
         if (pos.X < HeaderWidth && pos.Y > RulerHeight)
         {
-            int ti = (int)((pos.Y - RulerHeight) / (TrackHeight + TrackGap));
+            int ti = (int)((pos.Y - RulerHeight + _verticalScrollPx) / (TrackHeight + TrackGap));
             if (ti >= 0 && ti < _timeline.Tracks.Count)
             {
                 var tr = _timeline.Tracks[ti];
-                if (pos.X >= 84 && pos.X < 104) tr.Locked = !tr.Locked;
-                else if (pos.X >= 104 && pos.X < 124) tr.Visible = !tr.Visible;
-                else if (pos.X >= 124 && pos.X < 144) tr.Muted = !tr.Muted;
+                if (pos.X >= 114 && pos.X < 134) tr.Locked = !tr.Locked;
+                else if (pos.X >= 134 && pos.X < 154) tr.Visible = !tr.Visible;
+                else if (pos.X >= 154 && pos.X < 176) tr.Muted = !tr.Muted;
                 TrackStateToggled?.Invoke(this, EventArgs.Empty);
                 InvalidateVisual();
             }
@@ -174,7 +185,7 @@ public sealed class TimelineCanvasControl : Control
             return;
         }
 
-        int trackIdx = (int)((pos.Y - RulerHeight) / (TrackHeight + TrackGap));
+        int trackIdx = (int)((pos.Y - RulerHeight + _verticalScrollPx) / (TrackHeight + TrackGap));
         if (trackIdx >= 0 && trackIdx < _timeline.Tracks.Count)
         {
             var track = _timeline.Tracks[trackIdx];
@@ -288,7 +299,8 @@ public sealed class TimelineCanvasControl : Control
             _timeline,
             _mediaBin,
             ZoomLevel,
-            _scrollOffsetSeconds));
+            _scrollOffsetSeconds,
+            _verticalScrollPx));
     }
 
     private sealed class TimelineDrawOp(
@@ -296,7 +308,8 @@ public sealed class TimelineCanvasControl : Control
         TimelineModel? timeline,
         List<MediaAsset> mediaBin,
         double pixelsPerSecond,
-        double scrollOffsetSec) : ICustomDrawOperation
+        double scrollOffsetSec,
+        float verticalScrollPx) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public void Dispose() { }
@@ -357,16 +370,19 @@ public sealed class TimelineCanvasControl : Control
                 using var clipFont = new SKFont(SKTypeface.Default, 11f);
                 using var whiteTxt = new SKPaint { Color = new SKColor(235, 238, 244), IsAntialias = true };
 
+                canvas.Save();
+                canvas.ClipRect(SKRect.Create(0, RulerHeight, w, Math.Max(1f, h - RulerHeight)));
+
                 for (int ti = 0; ti < timeline.Tracks.Count; ti++)
                 {
                     var track = timeline.Tracks[ti];
-                    float ty = RulerHeight + ti * (TrackHeight + TrackGap);
+                    float ty = RulerHeight + ti * (TrackHeight + TrackGap) - verticalScrollPx;
+                    if (ty + TrackHeight < RulerHeight) continue;
                     if (ty > h) break;
 
                     using var lanePaint = new SKPaint { Color = ti % 2 == 0 ? new SKColor(21, 22, 27) : new SKColor(24, 25, 31) };
                     canvas.DrawRect(HeaderWidth, ty, w - HeaderWidth, TrackHeight, lanePaint);
 
-                    // Vector Track Icon + Name + Lock/Eye/Mute icons
                     SKColor kindColor = track.Kind switch
                     {
                         TrackKind.Audio => new SKColor(16, 185, 129),
@@ -374,12 +390,16 @@ public sealed class TimelineCanvasControl : Control
                         TrackKind.Adjustment => new SKColor(245, 158, 11),
                         _ => new SKColor(0, 198, 215)
                     };
-                    DrawTrackGlyph(canvas, track.Kind, 14, ty + 18, kindColor);
-                    canvas.DrawText(track.Name, 32, ty + 29, trackFont, whiteTxt);
+                    DrawTrackGlyph(canvas, track.Kind, 12, ty + 12, kindColor);
 
-                    DrawHeaderToggleGlyph(canvas, "lock", 90, ty + 20, track.Locked ? new SKColor(0, 198, 215) : new SKColor(110, 116, 130));
-                    DrawHeaderToggleGlyph(canvas, "eye", 110, ty + 20, track.Visible ? new SKColor(180, 186, 200) : new SKColor(75, 80, 92));
-                    DrawHeaderToggleGlyph(canvas, "mute", 130, ty + 20, track.Muted ? new SKColor(239, 68, 68) : new SKColor(150, 156, 170));
+                    canvas.Save();
+                    canvas.ClipRect(SKRect.Create(28, ty, 82, TrackHeight));
+                    canvas.DrawText(track.Name, 30, ty + 22, trackFont, whiteTxt);
+                    canvas.Restore();
+
+                    DrawHeaderToggleGlyph(canvas, "lock", 118, ty + 13, track.Locked ? new SKColor(0, 198, 215) : new SKColor(110, 116, 130));
+                    DrawHeaderToggleGlyph(canvas, "eye", 138, ty + 13, track.Visible ? new SKColor(180, 186, 200) : new SKColor(75, 80, 92));
+                    DrawHeaderToggleGlyph(canvas, "mute", 158, ty + 13, track.Muted ? new SKColor(239, 68, 68) : new SKColor(150, 156, 170));
 
                     // Clips
                     foreach (var clip in track.Clips)
@@ -443,13 +463,16 @@ public sealed class TimelineCanvasControl : Control
                     }
                 }
 
+                canvas.Restore();
+
                 // CapCut white vertical playhead line with rounded cap
                 float playX = HeaderWidth + (float)((timeline.PlayheadSeconds - scrollOffsetSec) * pixelsPerSecond);
                 if (playX >= HeaderWidth && playX <= w)
                 {
                     using var phPaint = new SKPaint { Color = SKColors.White, StrokeWidth = 2f };
+                    using var capPaint = new SKPaint { Color = SKColors.White, IsAntialias = true };
                     canvas.DrawLine(playX, 0, playX, h, phPaint);
-                    canvas.DrawRoundRect(SKRect.Create(playX - 5, 0, 10, 13), 3, 3, new SKPaint { Color = SKColors.White, IsAntialias = true });
+                    canvas.DrawRoundRect(SKRect.Create(playX - 5, 0, 10, 12), 3, 3, capPaint);
                 }
             }
 

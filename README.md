@@ -1,4 +1,4 @@
-# OpenCraft Studio V4
+# OpenCraft Studio V5
 
 **Suite gratuite et open source (licence MIT) de montage vidéo, retouche photo, étalonnage couleur et synchronisation matériel pro** pour **Windows** et **macOS** — inspirée de **CapCut**, **Clipchamp**, **DaVinci Resolve Studio** et de l'architecture ouverte **ArtCraft** (`storytold`).
 
@@ -14,9 +14,11 @@
 3. **65+ Transitions GPU SkSL & 12 Polices OFL Google Fonts** :
    - **65 transitions GPU** (16 transitions studio + 49 transitions `gl-transitions` licence MIT) avec aperçus vignettes, recherche, catégories et rechargement automatique de shaders `.sksl` personnalisés (`Presets/Transitions/`).
    - **12 polices SIL OFL incluses** (*Bebas Neue*, *Anton*, *Montserrat*, *Oswald*, *Playfair Display*, *JetBrains Mono*, *Poppins*, *Syne*, *Bangers*, *Cinzel*, *Space Grotesk*) chargées dans SkiaSharp avec **12 presets texte** (`Presets/TextTemplates/`).
-4. **Éditeur Photo, Étalonnage 12 LUTs `.cube` & Scopes Temps Réel** :
-   - Pinceau, gomme, masque non destructif, texte stylisé, 6 filtres photo 1-clic.
-   - 4 roues chromatiques, courbes `Y/R/G/B`, HSL 6 bandes, **12 LUTs 3D `.cube` exportables/éditables** (`Presets/LUTs/`), **4 scopes en direct** (Parade RVB, Waveform, Vectorscope, Histogramme) et 17 effets GPU dont **Fond Vert (Chroma Key)**.
+4. **Éditeur Photo, Étalonnage 12 LUTs `.cube`, 23 Effets GPU & Scopes Temps Réel** :
+   - Pinceau, gomme, masque non destructif, texte stylisé, glisser-déposer direct dans la fenêtre et 6 filtres photo 1-clic.
+   - 4 roues chromatiques, courbes `Y/R/G/B`, HSL 6 bandes, **12 LUTs 3D `.cube` exportables/éditables** (`Presets/LUTs/`), **4 scopes en direct** (Parade RVB, Waveform, Vectorscope, Histogramme) et **23 effets GPU SkSL** (dont *Fond Vert Chroma Key*, *VHS Retro Tape*, *Anamorphic Flare*, *Bandes Cinéma Letterbox*, *Motion Blur Directionnel*, *Symétrie Miroir* et *Split Toning Pro*).
+   - **Zéro image IA / zéro projet pré-rempli** : tout nouveau projet s'ouvre vierge prêt à recevoir vos propres rushs, photos et musiques (les vignettes des galeries filtres/effets/transitions utilisent uniquement 6 photographies réelles Unsplash sous licence libre).
+   - **Moteur fluide anti-gel (« Ne répond plus » corrigé)** : rendu compositeur, scopes vidéo et compositing caméra déportés hors thread UI avec coalescing atomique, chargement paresseux des vignettes et regroupement des snapshots Undo pendant les glissements de curseurs.
 5. **Synchronisation Matériel Pro & Échanges NLE (`Sync Pro`)** :
    - **OSC 1.0 UDP** (`9000` écoute / `9001` télémétrie) compatible TouchOSC / Loupedeck / régie live.
    - **HTTP Web Control Deck & Stream Deck / Bitfocus Companion** (`http://127.0.0.1:17890/`).
@@ -47,7 +49,7 @@ packaging\build-all.bat
 
 - `src/OpenCraft.Core` : temps rationnel, 14 ratios, `AppWorkspaceConfig`, `ProjectLibraryService`, `TimelineInterchangeService` (EDL/FCPXML/OTIO/SRT), 12 LUTs `.cube`, 12 presets texte.
 - `src/OpenCraft.Engine` : session headless *command-first*, 67 commandes typées, Undo/Redo 100 niveaux.
-- `src/OpenCraft.Rendering` : 65 transitions SkSL (`GlTransitionsSksl`) + loader `.sksl`, polices OFL (`TextOverlayRenderer`), compositeur 4K, scopes, webcam et pont FFmpeg.
+- `src/OpenCraft.Rendering` : 65 transitions SkSL (`GlTransitionsSksl`) + loader `.sksl`, 23 effets GPU SkSL (`SkslShaders`), polices OFL (`TextOverlayRenderer`), compositeur 4K asynchrone, scopes, webcam réelle + mire SMPTE et pont FFmpeg.
 - `src/OpenCraft.Automation` & `src/OpenCraft.Cli` : CLI (`opencraft-cli`), serveur **MCP JSON-RPC 2.0**, ponts matériel `OscHardwareBridge`, `RemoteDeckServer`, `MidiControlSurface`, `CameraWatchFolderService`.
-- `src/OpenCraft.Desktop` : interface CapCut × DaVinci en Avalonia 12 avec icônes vectorielles **Lucide** (ISC), `CleanFeedWindow` et `HardwareSyncWorkspaceView`.
+- `src/OpenCraft.Desktop` : interface sombre obsidienne & cyan (`#00C6D7`) CapCut × DaVinci en Avalonia 12 avec icônes vectorielles **Lucide** (ISC), Drag & Drop natif, barre de statut, `CleanFeedWindow` et `HardwareSyncWorkspaceView`.
 - `src/OpenCraft.Installer` : installateur/désinstallateur natif Windows (`OpenCraftStudio-Setup.exe`).

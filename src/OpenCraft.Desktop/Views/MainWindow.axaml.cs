@@ -16,11 +16,36 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         KeyDown += OnStudioKeyDown;
+        AddHandler(DragDrop.DropEvent, OnFilesDropped);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
         Closed += (_, _) =>
         {
             _cleanFeed?.Close();
             (DataContext as IDisposable)?.Dispose();
         };
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private async void OnFilesDropped(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not StudioViewModel vm) return;
+        var items = e.DataTransfer.TryGetFiles();
+        if (items == null) return;
+
+        foreach (var item in items)
+        {
+            if (item.TryGetLocalPath() is not { } path || !File.Exists(path)) continue;
+            if (vm.ActiveWorkspace == WorkspaceTab.Photo)
+                vm.OpenPhotoImageFile(path);
+            else
+                await vm.ImportMediaFileAsync(path);
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

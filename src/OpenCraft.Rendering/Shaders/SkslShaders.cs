@@ -27,6 +27,12 @@ public static class SkslShaders
     public const string PortraitGlowKey = "fx_portrait_glow_v1";
     public const string LightLeakKey = "fx_light_leak_v1";
     public const string RadialZoomBlurKey = "fx_radial_zoom_blur_v1";
+    public const string VhsRetroTapeKey = "fx_vhs_retro_v1";
+    public const string AnamorphicFlareKey = "fx_anamorphic_flare_v1";
+    public const string CinematicLetterboxKey = "fx_letterbox_v1";
+    public const string DirectionalMotionBlurKey = "fx_motion_blur_v1";
+    public const string MirrorSymmetryKey = "fx_mirror_symmetry_v1";
+    public const string SplitToningProKey = "fx_split_toning_v1";
     public const string TransitionKey = "transition_v1";
 
     public static SKRuntimeEffect GetEffect(string key)
@@ -52,6 +58,12 @@ public static class SkslShaders
                 PortraitGlowKey => PortraitGlowSksl,
                 LightLeakKey => LightLeakSksl,
                 RadialZoomBlurKey => RadialZoomBlurSksl,
+                VhsRetroTapeKey => VhsRetroTapeSksl,
+                AnamorphicFlareKey => AnamorphicFlareSksl,
+                CinematicLetterboxKey => CinematicLetterboxSksl,
+                DirectionalMotionBlurKey => DirectionalMotionBlurSksl,
+                MirrorSymmetryKey => MirrorSymmetrySksl,
+                SplitToningProKey => SplitToningProSksl,
                 TransitionKey => TransitionSksl,
                 _ => throw new ArgumentException($"Unknown SkSL shader key: {k}", nameof(key))
             };
@@ -82,6 +94,12 @@ public static class SkslShaders
         PortraitGlowKey,
         LightLeakKey,
         RadialZoomBlurKey,
+        VhsRetroTapeKey,
+        AnamorphicFlareKey,
+        CinematicLetterboxKey,
+        DirectionalMotionBlurKey,
+        MirrorSymmetryKey,
+        SplitToningProKey,
         TransitionKey
     ];
 
@@ -729,6 +747,138 @@ half4 main(float2 coord) {
         float m = smoothstep(1.0 - t - 0.15, 1.0 - t + 0.15, lum);
         return mix(a, b, half(m));
     }
+}
+";
+
+    public const string VhsRetroTapeSksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_scanlines;
+uniform float u_bleed;
+uniform float u_noise;
+uniform float u_time;
+
+float hash12(float2 p) {
+    float3 p3 = fract(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float jitter = (hash12(float2(floor(uv.y * 120.0), floor(u_time * 24.0))) - 0.5) * 0.008 * u_noise;
+    float2 u = clamp(uv + float2(jitter, 0.0), float2(0.0), float2(1.0));
+    float shift = u_bleed * 0.008;
+    half r = u_image.eval(clamp(u + float2(shift, 0.0), float2(0.0), float2(1.0)) * res).r;
+    half g = u_image.eval(u * res).g;
+    half b = u_image.eval(clamp(u - float2(shift, 0.0), float2(0.0), float2(1.0)) * res).b;
+    half3 col = half3(r, g, b);
+    float scan = 1.0 - u_scanlines * (0.25 + 0.25 * sin(coord.y * 1.8));
+    float grain = (hash12(coord + float2(u_time * 61.0)) - 0.5) * u_noise * 0.22;
+    col = clamp(col * half(scan) + half3(grain), half3(0.0), half3(1.0));
+    return half4(col, half(1.0));
+}
+";
+
+    public const string AnamorphicFlareSksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_threshold;
+uniform float u_intensity;
+uniform float u_warmth;
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    half4 baseCol = u_image.eval(coord);
+    float streak = 0.0;
+    for (int i = -6; i <= 6; i++) {
+        float2 p = clamp(coord + float2(float(i) * 14.0, 0.0), float2(0.0), res);
+        half3 s = u_image.eval(p).rgb;
+        float l = dot(float3(s), float3(0.2126, 0.7152, 0.0722));
+        float w = 1.0 - abs(float(i)) / 7.0;
+        streak += max(0.0, l - u_threshold) * w;
+    }
+    streak = streak / 4.5 * u_intensity;
+    half3 tint = mix(half3(0.2, 0.78, 1.0), half3(1.0, 0.68, 0.28), half(clamp(u_warmth, 0.0, 1.0)));
+    return half4(clamp(baseCol.rgb + tint * half(streak), half3(0.0), half3(1.0)), baseCol.a);
+}
+";
+
+    public const string CinematicLetterboxSksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_barHeight;
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float ny = coord.y / res.y;
+    float bar = clamp(u_barHeight, 0.0, 0.35);
+    if (ny < bar || ny > 1.0 - bar) {
+        return half4(half3(0.0), half(1.0));
+    }
+    return u_image.eval(coord);
+}
+";
+
+    public const string DirectionalMotionBlurSksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_angle;
+uniform float u_strength;
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 dir = float2(cos(u_angle), sin(u_angle)) * u_strength;
+    half4 acc = half4(0.0);
+    for (int i = -4; i <= 4; i++) {
+        float t = float(i) / 4.0;
+        float2 p = clamp(coord + dir * t, float2(0.0), res);
+        acc += u_image.eval(p);
+    }
+    return acc / half(9.0);
+}
+";
+
+    public const string MirrorSymmetrySksl = @"
+uniform shader u_image;
+uniform float2 u_resolution;
+uniform float u_mode;
+
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    if (u_mode < 0.5) {
+        uv.x = uv.x > 0.5 ? 1.0 - uv.x : uv.x;
+    } else if (u_mode < 1.5) {
+        uv.y = uv.y > 0.5 ? 1.0 - uv.y : uv.y;
+    } else {
+        uv.x = uv.x > 0.5 ? 1.0 - uv.x : uv.x;
+        uv.y = uv.y > 0.5 ? 1.0 - uv.y : uv.y;
+    }
+    return u_image.eval(clamp(uv, float2(0.0), float2(1.0)) * res);
+}
+";
+
+    public const string SplitToningProSksl = @"
+uniform shader u_image;
+uniform float u_shadowHue;
+uniform float u_highlightHue;
+uniform float u_strength;
+
+float3 hueRgb(float h) {
+    float3 p = abs(fract(float3(h) + float3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);
+    return clamp(p - 1.0, 0.0, 1.0);
+}
+
+half4 main(float2 coord) {
+    half4 c = u_image.eval(coord);
+    float l = dot(float3(c.rgb), float3(0.2126, 0.7152, 0.0722));
+    float3 sh = hueRgb(u_shadowHue);
+    float3 hi = hueRgb(u_highlightHue);
+    float3 tone = mix(sh, hi, smoothstep(0.2, 0.8, l));
+    float3 res = mix(float3(c.rgb), float3(c.rgb) * (0.55 + tone * 0.9), clamp(u_strength, 0.0, 1.0));
+    return half4(half3(clamp(res, 0.0, 1.0)), c.a);
 }
 ";
 }

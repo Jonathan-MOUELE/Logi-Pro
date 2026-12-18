@@ -6,31 +6,49 @@
              x:Class="OpenCraft.Desktop.Views.WebcamWorkspaceView"
              x:DataType="vm:StudioViewModel">
   <Grid ColumnDefinitions="*,340" Margin="8">
-    <!-- Left: Live Camera Preview (Zero Emojis) -->
+    <!-- Left: Live Camera Preview -->
     <Border Grid.Column="0" Classes="panel" Padding="10" Margin="0,0,8,0">
       <Grid RowDefinitions="*,46">
-        <ctrl:SkiaViewportControl x:Name="WebcamViewportControl" Grid.Row="0"/>
+        <Grid Grid.Row="0">
+          <ctrl:SkiaViewportControl x:Name="WebcamViewportControl"/>
+          <Border IsVisible="{Binding !IsWebcamActive}" Background="#14161D" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10"
+                  Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+            <StackPanel Spacing="10" HorizontalAlignment="Center">
+              <ctrl:LucideIcon Icon="camera" Size="28" Brush="#00C6D7" HorizontalAlignment="Center"/>
+              <TextBlock Text="Caméra Live inactive" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+              <TextBlock Text="Sélectionnez votre webcam USB ou carte d'acquisition HDMI (Elgato Cam Link, ATEM Mini) puis cliquez sur Démarrer."
+                         FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center"/>
+              <Button Classes="primary" HorizontalAlignment="Center" Command="{Binding StartStopWebcamCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LucideIcon Icon="video" Size="14" Brush="#080A0D"/>
+                  <TextBlock Text="Démarrer la capture"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Grid>
+
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,8,0,0">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-            <Button Classes="accent" Command="{Binding StartStopWebcamCommand}">
+            <Button Classes="primary" Command="{Binding StartStopWebcamCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <ctrl:LucideIcon Icon="camera" Size="14" Brush="#090B0E"/>
+                <ctrl:LucideIcon Icon="camera" Size="14" Brush="#080A0D"/>
                 <TextBlock Text="Démarrer / Arrêter"/>
               </StackPanel>
             </Button>
-            <TextBlock Text="{Binding WebcamStatus}" VerticalAlignment="Center" FontSize="12" Foreground="#9CA3AF"/>
+            <TextBlock Text="{Binding WebcamStatus}" VerticalAlignment="Center" FontSize="12" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
             <Button Classes="studio" Command="{Binding CaptureWebcamToPhotoCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <ctrl:LucideIcon Icon="image" Size="14" Brush="#00C6D7"/>
-                <TextBlock Text="Photo → Studio"/>
+                <TextBlock Text="Capturer Photo"/>
               </StackPanel>
             </Button>
             <Button Classes="studio" Command="{Binding CaptureWebcamToMediaCommand}">
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <ctrl:LucideIcon Icon="film" Size="14" Brush="#00C6D7"/>
-                <TextBlock Text="Capturer → Montage"/>
+                <TextBlock Text="Envoyer Montage"/>
               </StackPanel>
             </Button>
           </StackPanel>
@@ -42,7 +60,7 @@
     <Border Grid.Column="1" Classes="panel" Padding="12">
       <ScrollViewer>
         <StackPanel Spacing="12">
-          <TextBlock Classes="sectionTitle" Text="SOURCE CAMÉRA"/>
+          <TextBlock Classes="sectionTitle" Text="SOURCE CAMÉRA / CARTE HDMI"/>
           <ComboBox ItemsSource="{Binding WebcamDevices}" SelectedItem="{Binding SelectedWebcamDevice}" HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="media:WebcamDeviceInfo">
@@ -52,19 +70,17 @@
           </ComboBox>
 
           <Border Height="1" Background="#262830"/>
-          <TextBlock Classes="sectionTitle" Text="FOND VERT &amp; BEAUTÉ LIVE"/>
+          <TextBlock Classes="sectionTitle" Text="FOND VERT &amp; RETOUCHE LIVE"/>
           <CheckBox Content="Activer Fond Vert (Chroma Key)" IsChecked="{Binding WebcamChromaKeyEnabled}"/>
           <TextBlock Text="{Binding WebcamChromaSimilarity, StringFormat='Tolérance Fond Vert : {0:F2}'}" FontSize="11.5"/>
           <Slider Minimum="0.08" Maximum="0.60" Value="{Binding WebcamChromaSimilarity}"/>
           <CheckBox Content="Lissage &amp; Éclat Portrait" IsChecked="{Binding WebcamPortraitGlowEnabled}"/>
 
-          <TextBlock Text="Arrière-plan de remplacement" FontSize="12" Margin="0,4,0,0"/>
-          <UniformGrid Columns="2">
-            <Button Classes="studio" Content="Sommet Alpin" Margin="0,0,4,4"
-                    Command="{Binding SetWebcamBackgroundCommand}" CommandParameter="alpine_cinema.png"/>
-            <Button Classes="studio" Content="Nuit Urbaine" Margin="4,0,0,4"
-                    Command="{Binding SetWebcamBackgroundCommand}" CommandParameter="urban_night.png"/>
-          </UniformGrid>
+          <TextBlock Text="Image d'arrière-plan personnelle" FontSize="12" Margin="0,4,0,0"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Grid.Column="0" Classes="studio" Content="Choisir une image..." Margin="0,0,6,0" Click="OnPickWebcamBackgroundClick" HorizontalAlignment="Stretch"/>
+            <Button Grid.Column="1" Classes="studio" Content="Effacer" Command="{Binding ClearWebcamBackgroundCommand}"/>
+          </Grid>
 
           <Border Height="1" Background="#262830"/>
           <TextBlock Classes="sectionTitle" Text="FILTRE COULEUR EN DIRECT"/>

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using OpenCraft.Core.Workspace;
 using OpenCraft.Desktop.ViewModels;
 using OpenCraft.Desktop.Views;
 
@@ -15,6 +17,12 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            LogCrash(e.Exception);
+            e.Handled = true;
+        };
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var vm = new StudioViewModel();
@@ -29,5 +37,17 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void LogCrash(Exception ex)
+    {
+        try
+        {
+            string logDir = AppWorkspaceConfig.GetDefaultSubFolder("Logs");
+            Directory.CreateDirectory(logDir);
+            File.AppendAllText(Path.Combine(logDir, "runtime.log"),
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n\n");
+        }
+        catch { }
     }
 }

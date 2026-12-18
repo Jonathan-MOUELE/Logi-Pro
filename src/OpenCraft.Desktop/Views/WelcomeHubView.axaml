@@ -98,9 +98,9 @@
                 </StackPanel>
                 <TextBlock Text="{Binding BaseDraftsFolder}" FontSize="11.5" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
-              <Button Grid.Column="2" Classes="accent" Margin="8,0,0,0" Click="OnPickBaseDraftsFolderClick">
+              <Button Grid.Column="2" Classes="primary" Margin="8,0,0,0" Click="OnPickBaseDraftsFolderClick">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ctrl:LucideIcon Icon="folder" Size="13" Brush="#090B0E"/>
+                  <ctrl:LucideIcon Icon="folder" Size="13" Brush="#080A0D"/>
                   <TextBlock Text="Choisir dossier"/>
                 </StackPanel>
               </Button>
@@ -251,18 +251,18 @@
                       <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis"/>
 
                       <Grid ColumnDefinitions="*,Auto,Auto">
-                        <Button Grid.Column="0" Classes="accent" Padding="8,4" Margin="0,0,6,0"
+                        <Button Grid.Column="0" Classes="primary" Padding="8,4" Margin="0,0,6,0"
                                 IsVisible="{Binding !InTrash}"
                                 Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).OpenDraftProjectCommand}"
                                 CommandParameter="{Binding}">
                           <TextBlock Text="Ouvrir" FontSize="11.5" HorizontalAlignment="Center"/>
                         </Button>
-                        <Button Grid.Column="0" Classes="accent" Padding="8,4" Margin="0,0,6,0"
+                        <Button Grid.Column="0" Classes="primary" Padding="8,4" Margin="0,0,6,0"
                                 IsVisible="{Binding InTrash}"
                                 Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).RestoreDraftProjectCommand}"
                                 CommandParameter="{Binding}">
                           <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
-                            <ctrl:LucideIcon Icon="rotate-ccw" Size="12" Brush="#090B0E"/>
+                            <ctrl:LucideIcon Icon="rotate-ccw" Size="12" Brush="#080A0D"/>
                             <TextBlock Text="Restaurer" FontSize="11"/>
                           </StackPanel>
                         </Button>

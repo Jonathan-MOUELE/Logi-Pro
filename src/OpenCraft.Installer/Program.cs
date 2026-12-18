@@ -23,6 +23,7 @@ internal static class Program
 
         string? installDir = GetOpt(args, "--install-dir");
         string? draftsDir = GetOpt(args, "--drafts-dir");
+        string? configDir = GetOpt(args, "--config-dir");
 
         if (uninstall)
         {
@@ -61,7 +62,7 @@ internal static class Program
             string targetDrafts = draftsDir ?? GetDefaultDraftsDir();
             try
             {
-                PerformInstall(targetDir, targetDrafts, createShortcuts: !noShortcuts);
+                PerformInstall(targetDir, targetDrafts, createShortcuts: !noShortcuts, configDirOverride: configDir);
                 return 0;
             }
             catch (Exception ex)
@@ -92,7 +93,7 @@ internal static class Program
         catch { return null; }
     }
 
-    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<string>? progress = null)
+    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<string>? progress = null, string? configDirOverride = null)
     {
         progress?.Report("Préparation des dossiers...");
         Directory.CreateDirectory(installDir);
@@ -124,10 +125,11 @@ internal static class Program
         string cliExe = Path.Combine(installDir, "opencraft-cli.exe");
         if (File.Exists(cliExe))
         {
+            string cfgArg = !string.IsNullOrWhiteSpace(configDirOverride) ? $" --config-dir \"{configDirOverride}\"" : "";
             var psi = new ProcessStartInfo
             {
                 FileName = cliExe,
-                Arguments = $"init-workspace --drafts-dir \"{draftsDir}\"",
+                Arguments = $"init-workspace --drafts-dir \"{draftsDir}\"{cfgArg}",
                 WorkingDirectory = installDir,
                 UseShellExecute = false,
                 CreateNoWindow = true

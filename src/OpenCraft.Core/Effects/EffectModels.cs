@@ -18,7 +18,13 @@ public enum EffectType
     ClarityDehaze,
     PortraitGlow,
     LightLeak,
-    RadialZoomBlur
+    RadialZoomBlur,
+    VhsRetroTape,
+    AnamorphicFlare,
+    CinematicLetterbox,
+    DirectionalMotionBlur,
+    MirrorSymmetry,
+    SplitToningPro
 }
 
 public enum KeyframeEasing
@@ -155,6 +161,12 @@ public sealed class EffectNode
         EffectType.PortraitGlow => "Lissage & Éclat Portrait",
         EffectType.LightLeak => "Fuite de Lumière (Light Leak)",
         EffectType.RadialZoomBlur => "Flou Zoom Cinétique",
+        EffectType.VhsRetroTape => "VHS / CRT Rétro",
+        EffectType.AnamorphicFlare => "Flare Anamorphique",
+        EffectType.CinematicLetterbox => "Bandes Cinéma (Letterbox)",
+        EffectType.DirectionalMotionBlur => "Flou Directionnel",
+        EffectType.MirrorSymmetry => "Symétrie Miroir",
+        EffectType.SplitToningPro => "Split Toning Cinéma",
         _ => type.ToString()
     };
 
@@ -177,6 +189,12 @@ public sealed class EffectNode
         EffectType.PortraitGlow => [new("smooth", "Lissage Peau", 0f, 1f, 0.5f), new("glow", "Éclat Doux", 0f, 1f, 0.35f)],
         EffectType.LightLeak => [new("intensity", "Intensité", 0f, 1.5f, 0.6f), new("warmth", "Chaleur", 0f, 1f, 0.75f)],
         EffectType.RadialZoomBlur => [new("strength", "Force Zoom", 0f, 1f, 0.35f)],
+        EffectType.VhsRetroTape => [new("scanlines", "Lignes CRT", 0f, 1f, 0.45f), new("bleed", "Bavure Chroma", 0f, 1f, 0.55f), new("noise", "Bruit Bande", 0f, 1f, 0.35f)],
+        EffectType.AnamorphicFlare => [new("threshold", "Seuil Lumière", 0.3f, 0.98f, 0.72f), new("intensity", "Intensité Flare", 0f, 2f, 0.9f), new("warmth", "Teinte (0=Cyan, 1=Ambre)", 0f, 1f, 0.15f)],
+        EffectType.CinematicLetterbox => [new("barHeight", "Hauteur Bandes", 0f, 0.25f, 0.12f)],
+        EffectType.DirectionalMotionBlur => [new("angle", "Angle (rad)", 0f, 6.28f, 0.0f), new("strength", "Force Flou", 0f, 40f, 14f)],
+        EffectType.MirrorSymmetry => [new("mode", "Mode (0=H, 1=V, 2=Quad)", 0f, 2f, 0f)],
+        EffectType.SplitToningPro => [new("shadowHue", "Teinte Ombres", 0f, 1f, 0.56f), new("highlightHue", "Teinte Hautes Lum.", 0f, 1f, 0.10f), new("strength", "Intensité", 0f, 1f, 0.45f)],
         _ => []
     };
 }

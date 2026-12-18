@@ -55,17 +55,18 @@ public class CompositorTests
         string[] samples =
         [
             SampleAssetCatalog.PortraitFile,
+            SampleAssetCatalog.ManPortraitFile,
             SampleAssetCatalog.UrbanNightFile,
             SampleAssetCatalog.AlpineFile,
-            SampleAssetCatalog.GreenScreenFile
+            SampleAssetCatalog.UrbanStreetFile,
+            SampleAssetCatalog.ScenicRoadFile
         ];
 
         foreach (string s in samples)
         {
             using var img = SampleAssetCatalog.LoadSampleImage(s);
             Assert.NotNull(img);
-            Assert.Equal(1920, img!.Width);
-            Assert.Equal(1080, img.Height);
+            Assert.True(img!.Width >= 500 && img.Height >= 300, $"{s} dimensions: {img.Width}x{img.Height}");
         }
     }
 
@@ -156,5 +157,24 @@ public class CompositorTests
         var (pw, ph) = SkiaFrameCompositor.GetPreviewDimensions(tl);
         Assert.Equal(640, pw);
         Assert.Equal(360, ph);
+    }
+
+    [Fact]
+    public void All23GpuEffectsCompileAndRenderCleanly()
+    {
+        var allFx = Enum.GetValues<EffectType>();
+        Assert.True(allFx.Length >= 23, $"Expected >=23 effects, got {allFx.Length}");
+        var info = new SKImageInfo(96, 64, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var surf = SKSurface.Create(info);
+        surf.Canvas.Clear(new SKColor(180, 120, 80));
+        using var src = surf.Snapshot();
+
+        foreach (var fx in allFx)
+        {
+            var node = EffectNode.CreateDefault(fx);
+            using var rendered = SkiaFrameCompositor.ApplySingleEffect(src, node, 0.5);
+            Assert.Equal(96, rendered.Width);
+            Assert.Equal(64, rendered.Height);
+        }
     }
 }

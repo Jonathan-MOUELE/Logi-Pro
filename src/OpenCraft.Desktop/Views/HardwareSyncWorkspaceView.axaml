@@ -18,7 +18,7 @@
             <TextBlock Text="Pilotez OpenCraft Studio depuis TouchOSC, Elgato Stream Deck, Bitfocus Companion, surfaces MIDI, cartes caméra SD/CFexpress, moniteur Clean Feed et pipelines DaVinci / FCPXML / OTIO / EDL."
                        FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap"/>
           </StackPanel>
-          <Button Grid.Column="1" Classes="accent" Command="{Binding OpenCleanFeedCommand}" VerticalAlignment="Center">
+          <Button Grid.Column="1" Classes="primary" Command="{Binding OpenCleanFeedCommand}" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <ctrl:LucideIcon Icon="monitor" Size="15" Brush="#090B0E"/>
               <TextBlock Text="Ouvrir Clean Feed (Moniteur Référence)" FontWeight="Bold"/>
@@ -37,7 +37,7 @@
                 <ctrl:LucideIcon Icon="wifi" Size="17" Brush="#00C6D7"/>
                 <TextBlock Text="Surface OSC 1.0 (TouchOSC / Loupedeck / Live)" FontSize="14" FontWeight="Bold"/>
               </StackPanel>
-              <Button Grid.Column="1" Classes="accent" Content="{Binding OscToggleLabel}" Command="{Binding ToggleOscServerCommand}"/>
+              <Button Grid.Column="1" Classes="primary" Content="{Binding OscToggleLabel}" Command="{Binding ToggleOscServerCommand}"/>
             </Grid>
             <TextBlock Text="{Binding OscStatusText}" FontSize="12" Foreground="#00C6D7"/>
             <Grid ColumnDefinitions="*,*">
@@ -64,7 +64,7 @@
                 <ctrl:LucideIcon Icon="grid" Size="17" Brush="#F59E0B"/>
                 <TextBlock Text="Stream Deck / Bitfocus Companion / Web Deck" FontSize="14" FontWeight="Bold"/>
               </StackPanel>
-              <Button Grid.Column="1" Classes="accent" Content="{Binding RemoteDeckToggleLabel}" Command="{Binding ToggleRemoteDeckCommand}"/>
+              <Button Grid.Column="1" Classes="primary" Content="{Binding RemoteDeckToggleLabel}" Command="{Binding ToggleRemoteDeckCommand}"/>
             </Grid>
             <TextBlock Text="{Binding RemoteDeckStatusText}" FontSize="12" Foreground="#F59E0B"/>
             <Grid ColumnDefinitions="120,*" >
@@ -109,7 +109,7 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="accent" Content="{Binding MidiToggleLabel}" Command="{Binding ToggleMidiConnectionCommand}"/>
+              <Button Classes="primary" Content="{Binding MidiToggleLabel}" Command="{Binding ToggleMidiConnectionCommand}"/>
               <TextBlock Text="{Binding MidiStatusText}" FontSize="12" Foreground="#D1D5DB" VerticalAlignment="Center"/>
             </StackPanel>
             <TextBlock Text="CC1 Expo • CC2 Contraste • CC3 Temp • CC4 Teinte • CC7 Sat • Note16 Play" FontSize="11" Foreground="#9CA3AF"/>
@@ -124,7 +124,7 @@
                 <ctrl:LucideIcon Icon="hard-drive" Size="17" Brush="#22C55E"/>
                 <TextBlock Text="Capture Caméra Tether &amp; Cartes SD/CFexpress" FontSize="14" FontWeight="Bold"/>
               </StackPanel>
-              <Button Grid.Column="1" Classes="accent" Content="{Binding WatchFolderToggleLabel}" Command="{Binding ToggleWatchFolderCommand}"/>
+              <Button Grid.Column="1" Classes="primary" Content="{Binding WatchFolderToggleLabel}" Command="{Binding ToggleWatchFolderCommand}"/>
             </Grid>
             <Grid ColumnDefinitions="*,Auto">
               <TextBox Grid.Column="0" Text="{Binding WatchFolderPath}" PlaceholderText="Dossier de capture caméra / rushs..." Margin="0,0,6,0"/>
@@ -145,7 +145,7 @@
                   <Grid ColumnDefinitions="*,Auto,Auto" Margin="2">
                     <TextBlock Grid.Column="0" Text="{Binding FileName}" FontSize="11.5" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="{Binding CameraSource}" FontSize="10.5" Foreground="#9CA3AF" Margin="8,0" VerticalAlignment="Center"/>
-                    <Button Grid.Column="2" Classes="accent" Content="Importer" Padding="6,2"
+                    <Button Grid.Column="2" Classes="primary" Content="Importer" Padding="6,2"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ImportDetectedCameraFileCommand}"
                             CommandParameter="{Binding FullPath}"/>
                   </Grid>
@@ -164,16 +164,16 @@
             <TextBlock Text="Échange Professionnel (DaVinci Resolve, Premiere Pro, Final Cut Pro, Kdenlive)" FontSize="14.5" FontWeight="Bold"/>
           </StackPanel>
           <WrapPanel>
-            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="fcpxml" Content="Exporter FCPXML (.fcpxml)"/>
+            <Button Classes="primary" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="fcpxml" Content="Exporter FCPXML (.fcpxml)"/>
             <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="fcpxml" Content="Importer FCPXML"/>
 
-            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="otio" Content="Exporter OpenTimelineIO (.otio)"/>
+            <Button Classes="primary" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="otio" Content="Exporter OpenTimelineIO (.otio)"/>
             <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="otio" Content="Importer OTIO"/>
 
-            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="edl" Content="Exporter CMX 3600 (.edl)"/>
+            <Button Classes="primary" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="edl" Content="Exporter CMX 3600 (.edl)"/>
             <Button Classes="studio" Margin="0,0,14,8" Click="OnImportInterchangeClick" Tag="edl" Content="Importer EDL"/>
 
-            <Button Classes="accent" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="srt" Content="Exporter Sous-titres (.srt)"/>
+            <Button Classes="primary" Margin="0,0,8,8" Click="OnExportInterchangeClick" Tag="srt" Content="Exporter Sous-titres (.srt)"/>
             <Button Classes="studio" Margin="0,0,0,8" Click="OnImportInterchangeClick" Tag="srt" Content="Importer Sous-titres .SRT"/>
           </WrapPanel>
         </StackPanel>

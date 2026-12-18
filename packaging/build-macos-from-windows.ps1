@@ -40,10 +40,10 @@ Get-ChildItem $AppBundle -Recurse -Filter "*.pdb" | Remove-Item -Force
 
 Copy-Item (Join-Path $Root "packaging\macos\Info.plist") (Join-Path $Contents "Info.plist") -Force
 
-# Copy Assets/Samples & Presets inside Resources as well as MacOS so both bundle lookups succeed
-$samplesSrc = Join-Path $MacOsBin "Assets\Samples"
+# Copy Assets/Previews & Presets inside Resources as well as MacOS so both bundle lookups succeed
+$samplesSrc = Join-Path $MacOsBin "Assets\Previews"
 if (Test-Path $samplesSrc) {
-    $resSamples = Join-Path $Resources "Assets\Samples"
+    $resSamples = Join-Path $Resources "Assets\Previews"
     New-Item -ItemType Directory -Force -Path $resSamples | Out-Null
     Copy-Item "$samplesSrc\*" $resSamples -Force
 }

@@ -58,7 +58,7 @@
           <CheckBox Content="Comparer Avant / Après" IsChecked="{Binding ShowSplitComparison}" FontSize="12"/>
           <Button Classes="studio" Command="{Binding TogglePlayPauseCommand}">
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <ctrl:LucideIcon Icon="play" Size="13"/>
+              <ctrl:LucideIcon Icon="{Binding PlayPauseIcon}" Size="13"/>
               <TextBlock Text="Lecture / Pause"/>
             </StackPanel>
           </Button>
@@ -70,8 +70,15 @@
     <Border Grid.Column="2" Classes="panel" Padding="10" Margin="6,0,0,0">
       <Grid RowDefinitions="Auto,*">
         <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS APPLIQUÉS &amp; CLÉS" Margin="0,0,0,8"/>
-        <ScrollViewer Grid.Row="1">
-          <ItemsControl ItemsSource="{Binding ActiveEffects}">
+        <Grid Grid.Row="1">
+          <Border IsVisible="{Binding !ActiveEffects.Count}" Background="#15171E" BorderBrush="#262934" BorderThickness="1" CornerRadius="8" Padding="14" VerticalAlignment="Top" Margin="0,4">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Aucun effet actif" FontSize="12" FontWeight="SemiBold" Foreground="#D1D5DB"/>
+              <TextBlock Text="Sélectionnez un clip dans Montage puis cliquez un effet à gauche pour empiler des shaders GPU et animer leurs paramètres par images-clés." FontSize="11" Foreground="#8F97A8" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <ScrollViewer IsVisible="{Binding ActiveEffects.Count}">
+            <ItemsControl ItemsSource="{Binding ActiveEffects}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:EffectItemVm">
                 <Border Classes="card" Padding="8" Margin="0,0,0,8">
@@ -112,8 +119,9 @@
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
       </Grid>
     </Border>
   </Grid>

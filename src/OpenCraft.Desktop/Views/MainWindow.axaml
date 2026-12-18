@@ -6,17 +6,18 @@
         x:Class="OpenCraft.Desktop.Views.MainWindow"
         x:DataType="vm:StudioViewModel"
         Title="OpenCraft Studio"
-        Width="1520" Height="920"
-        MinWidth="1120" MinHeight="700"
+        Width="1480" Height="900"
+        MinWidth="1120" MinHeight="680"
+        DragDrop.AllowDrop="True"
         WindowStartupLocation="CenterScreen">
 
-  <Grid RowDefinitions="46,*">
-    <!-- CapCut-Style Clean Top Bar (Zero Emojis, Zero Jargon) -->
-    <Border Grid.Row="0" Background="#131418" BorderBrush="#23252C" BorderThickness="0,0,0,1" Padding="12,0">
+  <Grid RowDefinitions="Auto,*,26">
+    <!-- Top Studio Bar (Hidden while Welcome Hub owns the screen, clean CapCut style) -->
+    <Border Grid.Row="0" IsVisible="{Binding IsStudioHeaderVisible}" Height="46" Background="#13151B" BorderBrush="#23262F" BorderThickness="0,0,0,1" Padding="12,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Left: Menu & File -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button Classes="tool" Command="{Binding OpenWelcomeHubCommand}" ToolTip.Tip="Accueil">
+        <!-- Left: File Actions -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button Classes="tool" Command="{Binding OpenWelcomeHubCommand}" ToolTip.Tip="Retour à l'accueil">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <ctrl:LucideIcon Icon="home" Size="15" Brush="#00C6D7"/>
               <TextBlock Text="Accueil" FontWeight="SemiBold"/>
@@ -48,41 +49,41 @@
           </Button>
         </StackPanel>
 
-        <!-- Center: Project Name + Workspace Switcher -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-          <TextBlock Text="{Binding ProjectTitle}" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <!-- Center: Project Title + Active-Highlighted Workspace Tabs -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+          <TextBlock Text="{Binding ProjectTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#8F97A8" VerticalAlignment="Center" Margin="0,0,10,0" MaxWidth="160" TextTrimming="CharacterEllipsis"/>
 
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
+          <Button Classes="navTab" Classes.active="{Binding IsEditWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="film" Size="13" Brush="#00C6D7"/>
               <TextBlock Text="Montage"/>
             </StackPanel>
           </Button>
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Photo}">
+          <Button Classes="navTab" Classes.active="{Binding IsPhotoWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Photo}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="image" Size="13"/>
               <TextBlock Text="Photo"/>
             </StackPanel>
           </Button>
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Color}">
+          <Button Classes="navTab" Classes.active="{Binding IsColorWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Color}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="palette" Size="13"/>
               <TextBlock Text="Couleur"/>
             </StackPanel>
           </Button>
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Effects}">
+          <Button Classes="navTab" Classes.active="{Binding IsEffectsWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Effects}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="sparkles" Size="13"/>
               <TextBlock Text="Effets"/>
             </StackPanel>
           </Button>
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Webcam}">
+          <Button Classes="navTab" Classes.active="{Binding IsWebcamWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Webcam}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="camera" Size="13"/>
               <TextBlock Text="Caméra Live"/>
             </StackPanel>
           </Button>
-          <Button Classes="studio" Padding="10,4" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.HardwareSync}">
+          <Button Classes="navTab" Classes.active="{Binding IsHardwareSyncWorkspace}" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.HardwareSync}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <ctrl:LucideIcon Icon="radio" Size="13" Brush="#F59E0B"/>
               <TextBlock Text="Sync Pro"/>
@@ -91,12 +92,9 @@
         </StackPanel>
 
         <!-- Right: Shortcuts, Settings, Cyan Export Button -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
           <Button Classes="tool" Command="{Binding ToggleShortcutsCommand}" ToolTip.Tip="Raccourcis clavier">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <ctrl:LucideIcon Icon="keyboard" Size="14"/>
-              <TextBlock Text="Raccourcis"/>
-            </StackPanel>
+            <ctrl:LucideIcon Icon="keyboard" Size="15"/>
           </Button>
           <Button Classes="tool" Command="{Binding ToggleSettingsCommand}" ToolTip.Tip="Paramètres">
             <ctrl:LucideIcon Icon="settings" Size="15"/>
@@ -104,9 +102,9 @@
           <Button Classes="tool" Command="{Binding ToggleCommandPaletteCommand}" ToolTip.Tip="Actions rapides (Ctrl+K)">
             <ctrl:LucideIcon Icon="command" Size="14"/>
           </Button>
-          <Button Classes="accent" Padding="12,5" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Export}">
+          <Button Classes="primary" Padding="12,5" Command="{Binding SwitchWorkspaceCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Export}">
             <StackPanel Orientation="Horizontal" Spacing="6">
-              <ctrl:LucideIcon Icon="download" Size="14" Brush="#090B0E"/>
+              <ctrl:LucideIcon Icon="download" Size="14" Brush="#080A0D"/>
               <TextBlock Text="Exporter" FontWeight="Bold"/>
             </StackPanel>
           </Button>
@@ -129,7 +127,7 @@
 
       <!-- Create Empty Project Modal -->
       <Border IsVisible="{Binding IsNewProjectModalOpen}" Background="#C008090C" ZIndex="44">
-        <Border Background="#18191E" BorderBrush="#00C6D7" BorderThickness="1.2" CornerRadius="12"
+        <Border Background="#181A21" BorderBrush="#00C6D7" BorderThickness="1.2" CornerRadius="12"
                 Width="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="20">
           <StackPanel Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
@@ -169,7 +167,7 @@
               </ComboBox>
             </StackPanel>
 
-            <Border Background="#121318" BorderBrush="#262934" BorderThickness="1" CornerRadius="6" Padding="10">
+            <Border Background="#12141A" BorderBrush="#262A36" BorderThickness="1" CornerRadius="6" Padding="10">
               <StackPanel Spacing="2">
                 <TextBlock Text="Dossier cible du projet :" FontSize="11" Foreground="#9CA3AF"/>
                 <TextBlock Text="{Binding BaseDraftsFolder}" FontSize="11.5" Foreground="#00C6D7" TextTrimming="CharacterEllipsis"/>
@@ -179,9 +177,9 @@
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
               <Button Classes="studio" Content="Annuler" Command="{Binding CloseNewProjectModalCommand}"/>
-              <Button Classes="accent" Command="{Binding ConfirmCreateNewProjectCommand}">
+              <Button Classes="primary" Command="{Binding ConfirmCreateNewProjectCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ctrl:LucideIcon Icon="check" Size="14" Brush="#090B0E"/>
+                  <ctrl:LucideIcon Icon="check" Size="14" Brush="#080A0D"/>
                   <TextBlock Text="Créer projet vide" FontWeight="Bold"/>
                 </StackPanel>
               </Button>
@@ -190,10 +188,10 @@
         </Border>
       </Border>
 
-      <!-- CapCut-Style Settings Modal -->
+      <!-- Settings Modal -->
       <Border IsVisible="{Binding IsSettingsOpen}" Background="#B008090C" ZIndex="45">
-        <Border Background="#18191E" BorderBrush="#2A2D36" BorderThickness="1" CornerRadius="10"
-                Width="580" Height="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
+        <Border Background="#181A21" BorderBrush="#2B2F3B" BorderThickness="1" CornerRadius="10"
+                Width="580" Height="450" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
           <Grid RowDefinitions="Auto,*,Auto">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,14">
               <TextBlock Text="Paramètres OpenCraft Studio" FontSize="16" FontWeight="Bold"/>
@@ -208,7 +206,7 @@
                   <TextBlock Text="Dossier de base des projets (Drafts)" FontSize="12" Foreground="#9CA3AF"/>
                   <Grid ColumnDefinitions="*,Auto">
                     <TextBox Grid.Column="0" Text="{Binding BaseDraftsFolder}" IsReadOnly="True" Margin="0,0,6,0"/>
-                    <Button Grid.Column="1" Classes="accent" Content="Choisir..." Click="OnPickSettingsDraftsFolderClick"/>
+                    <Button Grid.Column="1" Classes="primary" Content="Choisir..." Click="OnPickSettingsDraftsFolderClick"/>
                   </Grid>
                   <TextBlock Text="Dossier des Presets (Polices, LUTs .cube, Transitions .sksl, Profils Matériel)" FontSize="12" Foreground="#9CA3AF"/>
                   <TextBox Text="{Binding PresetsFolder}" IsReadOnly="True"/>
@@ -240,7 +238,7 @@
             </TabControl>
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-              <Button Classes="accent" Content="Fermer" Command="{Binding ToggleSettingsCommand}"/>
+              <Button Classes="primary" Content="Fermer" Command="{Binding ToggleSettingsCommand}"/>
             </StackPanel>
           </Grid>
         </Border>
@@ -248,7 +246,7 @@
 
       <!-- Shortcuts Modal -->
       <Border IsVisible="{Binding IsShortcutsOpen}" Background="#B008090C" ZIndex="46">
-        <Border Background="#18191E" BorderBrush="#2A2D36" BorderThickness="1" CornerRadius="10"
+        <Border Background="#181A21" BorderBrush="#2B2F3B" BorderThickness="1" CornerRadius="10"
                 Width="440" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="18">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
@@ -259,18 +257,17 @@
             </Grid>
             <TextBlock Text="Espace : Lecture / Pause" FontSize="12.5"/>
             <TextBlock Text="Flèche Gauche / Droite : Image précédente / suivante" FontSize="12.5"/>
-            <TextBlock Text="V : Outil Sélection" FontSize="12.5"/>
-            <TextBlock Text="B : Outil Rasoir (Découper)" FontSize="12.5"/>
-            <TextBlock Text="Ctrl / Cmd + Z : Annuler" FontSize="12.5"/>
-            <TextBlock Text="Ctrl / Cmd + Y : Rétablir" FontSize="12.5"/>
+            <TextBlock Text="V : Outil Sélection • B : Outil Rasoir (Découper)" FontSize="12.5"/>
+            <TextBlock Text="Ctrl / Cmd + Z : Annuler • Ctrl / Cmd + Y : Rétablir" FontSize="12.5"/>
             <TextBlock Text="Ctrl / Cmd + K : Actions rapides / Automatisation" FontSize="12.5"/>
+            <TextBlock Text="Glisser-déposer : Importer vidéos, photos ou musiques directement" FontSize="12.5" Foreground="#00C6D7"/>
           </StackPanel>
         </Border>
       </Border>
 
       <!-- Power-User Command Palette Overlay (Ctrl+K) -->
       <Border IsVisible="{Binding IsCommandPaletteOpen}" Background="#B008090C" ZIndex="50">
-        <Border Background="#18191E" BorderBrush="#00C6D7" BorderThickness="1.5" CornerRadius="8"
+        <Border Background="#181A21" BorderBrush="#00C6D7" BorderThickness="1.5" CornerRadius="8"
                 Width="680" MaxHeight="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="16">
           <Grid RowDefinitions="Auto,Auto,*,Auto">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
@@ -285,13 +282,13 @@
               <TextBox PlaceholderText="Paramètres JSON..." Text="{Binding CommandJsonArgs}" FontFamily="Consolas, Menlo, monospace" FontSize="12"/>
             </StackPanel>
 
-            <ListBox Grid.Row="2" ItemsSource="{Binding FilteredCommands}" Background="#111216" BorderBrush="#272930" BorderThickness="1">
+            <ListBox Grid.Row="2" ItemsSource="{Binding FilteredCommands}" Background="#111318" BorderBrush="#272A34" BorderThickness="1">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:CommandCatalogItemVm">
                   <Grid ColumnDefinitions="190,*,Auto" Margin="4,3">
                     <TextBlock Grid.Column="0" Text="{Binding Id}" FontFamily="Consolas, Menlo, monospace" FontSize="12" Foreground="#00C6D7" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="{Binding Description}" FontSize="12" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
-                    <Button Grid.Column="2" Classes="accent" Content="Exécuter" Padding="8,3"
+                    <Button Grid.Column="2" Classes="primary" Content="Exécuter" Padding="8,3"
                             Command="{Binding $parent[Window].((vm:StudioViewModel)DataContext).ExecutePaletteCommandCommand}"
                             CommandParameter="{Binding Id}"/>
                   </Grid>
@@ -305,5 +302,21 @@
         </Border>
       </Border>
     </Grid>
+
+    <!-- Bottom Studio Status Bar -->
+    <Border Grid.Row="2" Background="#111318" BorderBrush="#23262F" BorderThickness="0,1,0,0" Padding="12,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Width="7" Height="7" CornerRadius="4" Background="#00C6D7" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding StatusMessage}" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="{Binding ProjectRatioTag}" FontSize="11" Foreground="#00C6D7" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding ProjectResolutionLabel}" FontSize="11" Foreground="#9CA3AF"/>
+          <TextBlock Text="{Binding ProjectFpsLabel}" FontSize="11" Foreground="#9CA3AF"/>
+          <TextBlock Text="{Binding FfmpegStatusText}" FontSize="11" Foreground="#6B7280"/>
+        </StackPanel>
+      </Grid>
+    </Border>
   </Grid>
 </Window>

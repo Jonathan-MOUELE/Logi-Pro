@@ -1,0 +1,12 @@
+UNSPLASH LICENSE — REAL PHOTOGRAPHY PREVIEW SWATCHES
+
+Preview swatch photos in Assets/Previews/ are genuine real-world photographs from Unsplash (https://unsplash.com/license):
+- real_portrait.jpg (portrait photography)
+- real_man.jpg (portrait photography)
+- real_city_night.jpg (night city photography)
+- real_landscape.jpg (mountain & lake landscape photography)
+- real_urban.jpg (urban skyline photography)
+- real_road.jpg (scenic highway landscape photography)
+
+Used strictly as neutral reference thumbnails for LUTs, Photo Filters, Transitions, and Effects galleries.
+Never injected into user projects, timelines, media bins, photo documents, or live webcams.

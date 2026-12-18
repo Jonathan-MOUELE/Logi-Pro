@@ -355,6 +355,12 @@ public sealed class SkiaFrameCompositor
             EffectType.PortraitGlow => SkslShaders.PortraitGlowKey,
             EffectType.LightLeak => SkslShaders.LightLeakKey,
             EffectType.RadialZoomBlur => SkslShaders.RadialZoomBlurKey,
+            EffectType.VhsRetroTape => SkslShaders.VhsRetroTapeKey,
+            EffectType.AnamorphicFlare => SkslShaders.AnamorphicFlareKey,
+            EffectType.CinematicLetterbox => SkslShaders.CinematicLetterboxKey,
+            EffectType.DirectionalMotionBlur => SkslShaders.DirectionalMotionBlurKey,
+            EffectType.MirrorSymmetry => SkslShaders.MirrorSymmetryKey,
+            EffectType.SplitToningPro => SkslShaders.SplitToningProKey,
             _ => SkslShaders.ColorInvertKey
         };
 
@@ -438,6 +444,37 @@ public sealed class SkiaFrameCompositor
                 break;
             case EffectType.RadialZoomBlur:
                 uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_strength"] = fx.GetEvaluatedParam("strength", timeSeconds);
+                break;
+            case EffectType.VhsRetroTape:
+                uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_scanlines"] = fx.GetEvaluatedParam("scanlines", timeSeconds);
+                uniforms["u_bleed"] = fx.GetEvaluatedParam("bleed", timeSeconds);
+                uniforms["u_noise"] = fx.GetEvaluatedParam("noise", timeSeconds);
+                uniforms["u_time"] = (float)timeSeconds;
+                break;
+            case EffectType.AnamorphicFlare:
+                uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_threshold"] = fx.GetEvaluatedParam("threshold", timeSeconds);
+                uniforms["u_intensity"] = fx.GetEvaluatedParam("intensity", timeSeconds);
+                uniforms["u_warmth"] = fx.GetEvaluatedParam("warmth", timeSeconds);
+                break;
+            case EffectType.CinematicLetterbox:
+                uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_barHeight"] = fx.GetEvaluatedParam("barHeight", timeSeconds);
+                break;
+            case EffectType.DirectionalMotionBlur:
+                uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_angle"] = fx.GetEvaluatedParam("angle", timeSeconds);
+                uniforms["u_strength"] = fx.GetEvaluatedParam("strength", timeSeconds);
+                break;
+            case EffectType.MirrorSymmetry:
+                uniforms["u_resolution"] = new[] { (float)w, (float)h };
+                uniforms["u_mode"] = fx.GetEvaluatedParam("mode", timeSeconds);
+                break;
+            case EffectType.SplitToningPro:
+                uniforms["u_shadowHue"] = fx.GetEvaluatedParam("shadowHue", timeSeconds);
+                uniforms["u_highlightHue"] = fx.GetEvaluatedParam("highlightHue", timeSeconds);
                 uniforms["u_strength"] = fx.GetEvaluatedParam("strength", timeSeconds);
                 break;
         }
@@ -692,7 +729,8 @@ public sealed class SkiaFrameCompositor
     private SKImage? ResolveAssetFrame(MediaAsset asset, int targetW, int targetH, double sourceTime)
     {
         if (!string.IsNullOrWhiteSpace(asset.ProceduralPreset) &&
-            asset.ProceduralPreset.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            (asset.ProceduralPreset.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+             asset.ProceduralPreset.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)))
         {
             using var sample = ResolveSampleOrProcedural(asset.ProceduralPreset, targetW, targetH, sourceTime);
             if (sample == null) return null;

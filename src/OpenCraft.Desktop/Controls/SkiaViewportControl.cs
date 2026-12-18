@@ -229,37 +229,36 @@ public sealed class SkiaViewportControl : Control
 
     public override void Render(DrawingContext context)
     {
-        SKImage? snapshot = null;
+        int imgW = 0, imgH = 0;
         lock (_frameLock)
         {
             if (_frame != null)
             {
-                var info = new SKImageInfo(_frame.Width, _frame.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-                using var surface = SKSurface.Create(info);
-                surface.Canvas.DrawImage(_frame, 0, 0);
-                snapshot = surface.Snapshot();
+                imgW = _frame.Width;
+                imgH = _frame.Height;
             }
         }
 
         var bounds = new Rect(0, 0, Bounds.Width, Bounds.Height);
-        if (snapshot != null && bounds.Width > 2 && bounds.Height > 2)
+        if (imgW > 0 && imgH > 0 && bounds.Width > 2 && bounds.Height > 2)
         {
             float pad = 10f;
             float availW = Math.Max(1f, (float)bounds.Width - pad * 2f);
             float availH = Math.Max(1f, (float)bounds.Height - pad * 2f);
-            float scale = Math.Min(availW / snapshot.Width, availH / snapshot.Height);
-            float dw = snapshot.Width * scale;
-            float dh = snapshot.Height * scale;
+            float scale = Math.Min(availW / imgW, availH / imgH);
+            float dw = imgW * scale;
+            float dh = imgH * scale;
             float dx = ((float)bounds.Width - dw) * 0.5f;
             float dy = ((float)bounds.Height - dh) * 0.5f;
             _lastDrawRect = SKRect.Create(dx, dy, dw, dh);
         }
 
         context.Custom(new ViewportDrawOp(
+            this,
             bounds,
-            snapshot,
             _lastDrawRect,
             ShowSafeAreas,
+            EnablePhotoInteraction,
             _drawingStroke ? [.. _activeStrokePoints] : null,
             _drawingCrop ? SKRect.Create(
                 Math.Min(_cropStart.X, _cropEnd.X),
@@ -269,16 +268,17 @@ public sealed class SkiaViewportControl : Control
     }
 
     private sealed class ViewportDrawOp(
+        SkiaViewportControl owner,
         Rect bounds,
-        SKImage? image,
         SKRect drawRect,
         bool showSafeAreas,
+        bool showCheckerboard,
         List<(float X, float Y)>? liveStroke,
         SKRect? liveCrop) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
 
-        public void Dispose() => image?.Dispose();
+        public void Dispose() { }
 
         public bool HitTest(Point p) => bounds.Contains(p);
 
@@ -296,84 +296,98 @@ public sealed class SkiaViewportControl : Control
             using var bg = new SKPaint { Color = new SKColor(12, 14, 18) };
             canvas.DrawRect(0, 0, (float)bounds.Width, (float)bounds.Height, bg);
 
-            if (image != null && drawRect.Width > 1 && drawRect.Height > 1)
+            lock (owner._frameLock)
             {
-                // Subtle checkerboard behind image
-                using var checkA = new SKPaint { Color = new SKColor(26, 28, 35) };
-                canvas.DrawRect(drawRect, checkA);
-
-                canvas.DrawImage(image, drawRect, new SKSamplingOptions(SKFilterMode.Linear));
-
-                // Live brush preview while dragging
-                if (liveStroke is { Count: > 1 })
+                var image = owner._frame;
+                if (image != null && drawRect.Width > 1 && drawRect.Height > 1)
                 {
-                    float sx = drawRect.Width / Math.Max(1, image.Width);
-                    float sy = drawRect.Height / Math.Max(1, image.Height);
-                    using var strokePaint = new SKPaint
+                    if (showCheckerboard)
                     {
-                        Color = new SKColor(232, 155, 60, 210),
-                        Style = SKPaintStyle.Stroke,
-                        StrokeWidth = 3f,
-                        StrokeCap = SKStrokeCap.Round,
-                        IsAntialias = true
-                    };
-                    using var path = new SKPath();
-                    path.MoveTo(drawRect.Left + liveStroke[0].X * sx, drawRect.Top + liveStroke[0].Y * sy);
-                    for (int i = 1; i < liveStroke.Count; i++)
-                        path.LineTo(drawRect.Left + liveStroke[i].X * sx, drawRect.Top + liveStroke[i].Y * sy);
-                    canvas.DrawPath(path, strokePaint);
-                }
-
-                // Live crop preview
-                if (liveCrop is { Width: > 2, Height: > 2 } cr)
-                {
-                    float sx = drawRect.Width / Math.Max(1, image.Width);
-                    float sy = drawRect.Height / Math.Max(1, image.Height);
-                    var mapped = SKRect.Create(drawRect.Left + cr.Left * sx, drawRect.Top + cr.Top * sy, cr.Width * sx, cr.Height * sy);
-                    using var cropPaint = new SKPaint
+                        canvas.Save();
+                        canvas.ClipRect(drawRect);
+                        using var c1 = new SKPaint { Color = new SKColor(26, 29, 36) };
+                        using var c2 = new SKPaint { Color = new SKColor(34, 38, 47) };
+                        canvas.DrawRect(drawRect, c1);
+                        const float cell = 14f;
+                        for (float y = drawRect.Top; y < drawRect.Bottom; y += cell)
+                        {
+                            int row = (int)((y - drawRect.Top) / cell);
+                            for (float x = drawRect.Left + (row % 2) * cell; x < drawRect.Right; x += cell * 2f)
+                                canvas.DrawRect(x, y, cell, cell, c2);
+                        }
+                        canvas.Restore();
+                    }
+                    else
                     {
-                        Color = new SKColor(232, 155, 60),
-                        Style = SKPaintStyle.Stroke,
-                        StrokeWidth = 2f,
-                        PathEffect = SKPathEffect.CreateDash([6f, 4f], 0)
-                    };
-                    canvas.DrawRect(mapped, cropPaint);
-                }
+                        using var checkA = new SKPaint { Color = new SKColor(14, 16, 21) };
+                        canvas.DrawRect(drawRect, checkA);
+                    }
 
-                if (showSafeAreas)
-                {
-                    using var safePaint = new SKPaint
+                    canvas.DrawImage(image, drawRect, new SKSamplingOptions(SKFilterMode.Linear));
+
+                    if (liveStroke is { Count: > 1 })
                     {
-                        Color = new SKColor(255, 255, 255, 70),
-                        Style = SKPaintStyle.Stroke,
-                        StrokeWidth = 1f,
-                        PathEffect = SKPathEffect.CreateDash([5f, 5f], 0)
-                    };
-                    canvas.DrawRect(SKRect.Create(
-                        drawRect.Left + drawRect.Width * 0.05f,
-                        drawRect.Top + drawRect.Height * 0.05f,
-                        drawRect.Width * 0.90f,
-                        drawRect.Height * 0.90f), safePaint);
-                    canvas.DrawRect(SKRect.Create(
-                        drawRect.Left + drawRect.Width * 0.10f,
-                        drawRect.Top + drawRect.Height * 0.10f,
-                        drawRect.Width * 0.80f,
-                        drawRect.Height * 0.80f), safePaint);
-                }
+                        float sx = drawRect.Width / Math.Max(1, image.Width);
+                        float sy = drawRect.Height / Math.Max(1, image.Height);
+                        using var strokePaint = new SKPaint
+                        {
+                            Color = new SKColor(0, 198, 215, 220),
+                            Style = SKPaintStyle.Stroke,
+                            StrokeWidth = 3f,
+                            StrokeCap = SKStrokeCap.Round,
+                            IsAntialias = true
+                        };
+                        using var path = new SKPath();
+                        path.MoveTo(drawRect.Left + liveStroke[0].X * sx, drawRect.Top + liveStroke[0].Y * sy);
+                        for (int i = 1; i < liveStroke.Count; i++)
+                            path.LineTo(drawRect.Left + liveStroke[i].X * sx, drawRect.Top + liveStroke[i].Y * sy);
+                        canvas.DrawPath(path, strokePaint);
+                    }
 
-                using var border = new SKPaint
-                {
-                    Color = new SKColor(46, 52, 68),
-                    Style = SKPaintStyle.Stroke,
-                    StrokeWidth = 1f
-                };
-                canvas.DrawRect(drawRect, border);
-            }
-            else
-            {
-                using var font = new SKFont(SKTypeface.Default, 14f);
-                using var txt = new SKPaint { Color = new SKColor(120, 128, 145), IsAntialias = true };
-                canvas.DrawText("Aucun rendu actif", 24, 36, font, txt);
+                    if (liveCrop is { Width: > 2, Height: > 2 } cr)
+                    {
+                        float sx = drawRect.Width / Math.Max(1, image.Width);
+                        float sy = drawRect.Height / Math.Max(1, image.Height);
+                        var mapped = SKRect.Create(drawRect.Left + cr.Left * sx, drawRect.Top + cr.Top * sy, cr.Width * sx, cr.Height * sy);
+                        using var cropPaint = new SKPaint
+                        {
+                            Color = new SKColor(0, 198, 215),
+                            Style = SKPaintStyle.Stroke,
+                            StrokeWidth = 2f,
+                            PathEffect = SKPathEffect.CreateDash([6f, 4f], 0)
+                        };
+                        canvas.DrawRect(mapped, cropPaint);
+                    }
+
+                    if (showSafeAreas)
+                    {
+                        using var safePaint = new SKPaint
+                        {
+                            Color = new SKColor(255, 255, 255, 70),
+                            Style = SKPaintStyle.Stroke,
+                            StrokeWidth = 1f,
+                            PathEffect = SKPathEffect.CreateDash([5f, 5f], 0)
+                        };
+                        canvas.DrawRect(SKRect.Create(
+                            drawRect.Left + drawRect.Width * 0.05f,
+                            drawRect.Top + drawRect.Height * 0.05f,
+                            drawRect.Width * 0.90f,
+                            drawRect.Height * 0.90f), safePaint);
+                        canvas.DrawRect(SKRect.Create(
+                            drawRect.Left + drawRect.Width * 0.10f,
+                            drawRect.Top + drawRect.Height * 0.10f,
+                            drawRect.Width * 0.80f,
+                            drawRect.Height * 0.80f), safePaint);
+                    }
+
+                    using var border = new SKPaint
+                    {
+                        Color = new SKColor(42, 46, 58),
+                        Style = SKPaintStyle.Stroke,
+                        StrokeWidth = 1f
+                    };
+                    canvas.DrawRect(drawRect, border);
+                }
             }
 
             canvas.Restore();

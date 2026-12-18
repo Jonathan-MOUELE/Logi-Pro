@@ -47,7 +47,7 @@ New-Item -ItemType Directory -Force -Path $TmpAppData | Out-Null
 $env:APPDATA = $TmpAppData
 
 Write-Host "Populating full Presets directory (LUTs .cube, TextTemplates, Transitions .sksl, OFL Fonts)..." -ForegroundColor Cyan
-& (Join-Path $OutDir "opencraft-cli.exe") init-workspace --presets-dir (Join-Path $OutDir "Presets") --drafts-dir (Join-Path $TmpAppData "Drafts")
+& (Join-Path $OutDir "opencraft-cli.exe") init-workspace --presets-dir (Join-Path $OutDir "Presets") --drafts-dir (Join-Path $TmpAppData "Drafts") --config-dir $TmpAppData
 if ($LASTEXITCODE -ne 0) { $env:APPDATA = $PrevAppData; exit $LASTEXITCODE }
 
 Write-Host "Packing OpenCraftPayload.zip for Windows Setup Installer..." -ForegroundColor Cyan
@@ -56,7 +56,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 Write-Host "Publishing standalone Windows Installer (OpenCraftStudio-Setup.exe)..." -ForegroundColor Cyan
 dotnet publish (Join-Path $Root "src\OpenCraft.Installer\OpenCraft.Installer.csproj") `
-    --disable-build-servers -m:1 `
+    $restoreFlag --disable-build-servers -m:1 `
     -c $Configuration -r win-x64 --self-contained $scFlag `
     -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
     -o $InstallerOut

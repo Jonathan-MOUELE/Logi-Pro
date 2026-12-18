@@ -22,6 +22,20 @@ public sealed class StudioSession
     private readonly Stack<string> _redoStack = new();
     private readonly List<CommandLogEntry> _history = [];
     private readonly object _execLock = new();
+    private string? _lastCoalescedCommand;
+    private long _lastCoalescedTicks;
+
+    private static readonly HashSet<string> CoalescableCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "color.set_primary",
+        "color.set_wheel",
+        "color.set_hsl",
+        "color.set_lut",
+        "timeline.set_clip_transform",
+        "timeline.set_audio_props",
+        "effect.set_param",
+        "photo.set_layer_props"
+    };
 
     public ProjectDocument Project { get; private set; }
     public CommandRegistry Registry { get; } = new();
@@ -47,7 +61,14 @@ public sealed class StudioSession
             if (handler == null)
                 return CommandResult.Fail($"Commande inconnue : '{commandId}'.");
 
-            string? beforeSnapshot = handler.Descriptor.MutatesState
+            long nowTicks = Environment.TickCount64;
+            bool shouldCoalesce = handler.Descriptor.MutatesState
+                && CoalescableCommands.Contains(handler.Descriptor.Id)
+                && string.Equals(_lastCoalescedCommand, handler.Descriptor.Id, StringComparison.OrdinalIgnoreCase)
+                && (nowTicks - _lastCoalescedTicks) < 450
+                && _undoStack.Count > 0;
+
+            string? beforeSnapshot = handler.Descriptor.MutatesState && !shouldCoalesce
                 ? ProjectSerializer.Serialize(Project)
                 : null;
 
@@ -61,11 +82,16 @@ public sealed class StudioSession
                 result = CommandResult.Fail($"Erreur lors de '{handler.Descriptor.Id}': {ex.Message}");
             }
 
-            if (result.Success && handler.Descriptor.MutatesState && beforeSnapshot != null)
+            if (result.Success && handler.Descriptor.MutatesState)
             {
-                _undoStack.Push(beforeSnapshot);
-                TrimStack(_undoStack);
-                _redoStack.Clear();
+                if (beforeSnapshot != null)
+                {
+                    _undoStack.Push(beforeSnapshot);
+                    TrimStack(_undoStack);
+                    _redoStack.Clear();
+                }
+                _lastCoalescedCommand = CoalescableCommands.Contains(handler.Descriptor.Id) ? handler.Descriptor.Id : null;
+                _lastCoalescedTicks = nowTicks;
             }
 
             _history.Add(new CommandLogEntry(
@@ -171,7 +197,7 @@ public sealed class StudioSession
             Id = "asset_portrait",
             Name = "Portrait Cinéma (Studio)",
             Kind = MediaKind.ProceduralVideo,
-            ProceduralPreset = "portrait_cinema.png",
+            ProceduralPreset = "real_portrait.jpg",
             Width = 1920,
             Height = 1080,
             Fps = 30.0,
@@ -184,7 +210,7 @@ public sealed class StudioSession
             Id = "asset_urban",
             Name = "Nuit Urbaine Néon",
             Kind = MediaKind.ProceduralVideo,
-            ProceduralPreset = "urban_night.png",
+            ProceduralPreset = "real_city_night.jpg",
             Width = 1920,
             Height = 1080,
             Fps = 30.0,
@@ -197,7 +223,7 @@ public sealed class StudioSession
             Id = "asset_alpine",
             Name = "Sommet Alpin 4K",
             Kind = MediaKind.ProceduralVideo,
-            ProceduralPreset = "alpine_cinema.png",
+            ProceduralPreset = "real_landscape.jpg",
             Width = 1920,
             Height = 1080,
             Fps = 30.0,
@@ -209,7 +235,7 @@ public sealed class StudioSession
             Id = "asset_greenscreen",
             Name = "Créateur Fond Vert",
             Kind = MediaKind.ProceduralVideo,
-            ProceduralPreset = "greenscreen_model.png",
+            ProceduralPreset = "real_man.jpg",
             Width = 1920,
             Height = 1080,
             Fps = 30.0,

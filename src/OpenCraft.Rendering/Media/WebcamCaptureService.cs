@@ -12,8 +12,7 @@ public sealed record WebcamDeviceInfo(string Id, string DisplayName, bool IsVirt
 /// </summary>
 public sealed class WebcamCaptureService : IDisposable
 {
-    public const string VirtualPortraitId = "virtual:portrait";
-    public const string VirtualGreenScreenId = "virtual:greenscreen";
+    public const string VirtualSmpteId = "virtual:smpte";
 
     private CancellationTokenSource? _cts;
     private Task? _captureTask;
@@ -24,67 +23,65 @@ public sealed class WebcamCaptureService : IDisposable
 
     public static List<WebcamDeviceInfo> ListDevices()
     {
-        var list = new List<WebcamDeviceInfo>
-        {
-            new(VirtualGreenScreenId, "Caméra Studio Fond Vert (Démo)", true),
-            new(VirtualPortraitId, "Caméra Studio Portrait Cinéma (Démo)", true)
-        };
+        var list = new List<WebcamDeviceInfo>();
 
         string? ffmpeg = FfmpegBridge.FindFfmpegPath();
-        if (ffmpeg == null) return list;
-
-        try
+        if (ffmpeg != null)
         {
-            string args = OperatingSystem.IsWindows()
-                ? "-list_devices true -f dshow -i dummy"
-                : "-f avfoundation -list_devices true -i \"\"";
-
-            var psi = new ProcessStartInfo
+            try
             {
-                FileName = ffmpeg,
-                Arguments = args,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var proc = Process.Start(psi);
-            if (proc == null) return list;
-            string stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(2500);
+                string args = OperatingSystem.IsWindows()
+                    ? "-list_devices true -f dshow -i dummy"
+                    : "-f avfoundation -list_devices true -i \"\"";
 
-            if (OperatingSystem.IsWindows())
-            {
-                bool inVideo = false;
-                foreach (string line in stderr.Split('\n'))
+                var psi = new ProcessStartInfo
                 {
-                    if (line.Contains("DirectShow video devices", StringComparison.OrdinalIgnoreCase)) { inVideo = true; continue; }
-                    if (line.Contains("DirectShow audio devices", StringComparison.OrdinalIgnoreCase)) break;
-                    if (!inVideo) continue;
-                    var m = Regex.Match(line, "\"([^\"]+)\"");
-                    if (m.Success)
-                        list.Insert(0, new WebcamDeviceInfo($"dshow:{m.Groups[1].Value}", m.Groups[1].Value, false));
+                    FileName = ffmpeg,
+                    Arguments = args,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var proc = Process.Start(psi);
+                if (proc != null)
+                {
+                    string stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit(2000);
+
+                    if (OperatingSystem.IsWindows())
+                    {
+                        bool inVideo = false;
+                        foreach (string line in stderr.Split('\n'))
+                        {
+                            if (line.Contains("DirectShow video devices", StringComparison.OrdinalIgnoreCase)) { inVideo = true; continue; }
+                            if (line.Contains("DirectShow audio devices", StringComparison.OrdinalIgnoreCase)) break;
+                            if (!inVideo) continue;
+                            var m = Regex.Match(line, "\"([^\"]+)\"");
+                            if (m.Success)
+                                list.Add(new WebcamDeviceInfo($"dshow:{m.Groups[1].Value}", m.Groups[1].Value, false));
+                        }
+                    }
+                    else if (OperatingSystem.IsMacOS())
+                    {
+                        bool inVideo = false;
+                        foreach (string line in stderr.Split('\n'))
+                        {
+                            if (line.Contains("AVFoundation video devices", StringComparison.OrdinalIgnoreCase)) { inVideo = true; continue; }
+                            if (line.Contains("AVFoundation audio devices", StringComparison.OrdinalIgnoreCase)) break;
+                            if (!inVideo) continue;
+                            var m = Regex.Match(line, @"\[(\d+)\]\s+(.+)$");
+                            if (m.Success)
+                                list.Add(new WebcamDeviceInfo($"avf:{m.Groups[1].Value}", m.Groups[2].Value.Trim(), false));
+                        }
+                    }
                 }
             }
-            else if (OperatingSystem.IsMacOS())
-            {
-                bool inVideo = false;
-                foreach (string line in stderr.Split('\n'))
-                {
-                    if (line.Contains("AVFoundation video devices", StringComparison.OrdinalIgnoreCase)) { inVideo = true; continue; }
-                    if (line.Contains("AVFoundation audio devices", StringComparison.OrdinalIgnoreCase)) break;
-                    if (!inVideo) continue;
-                    var m = Regex.Match(line, @"\[(\d+)\]\s+(.+)$");
-                    if (m.Success)
-                        list.Insert(0, new WebcamDeviceInfo($"avf:{m.Groups[1].Value}", m.Groups[2].Value.Trim(), false));
-                }
-            }
-        }
-        catch
-        {
-            // Keep virtual studio cameras on probe failure
+            catch { }
         }
 
+        // Only add neutral broadcast SMPTE calibration bars as explicit test signal (zero AI stock images)
+        list.Add(new WebcamDeviceInfo(VirtualSmpteId, "Signal Mire SMPTE (Calibration Test)", true));
         return list;
     }
 
@@ -116,36 +113,15 @@ public sealed class WebcamCaptureService : IDisposable
 
     private async Task RunVirtualCameraLoop(string deviceId, int width, int height, CancellationToken ct)
     {
-        string sampleName = deviceId == VirtualPortraitId ? SampleAssetCatalog.PortraitFile : SampleAssetCatalog.GreenScreenFile;
-        using var baseImg = SampleAssetCatalog.LoadSampleImage(sampleName)
-            ?? ProceduralMediaGenerator.RenderProceduralFrame(ProceduralMediaGenerator.SkinToneChartPreset, width, height, 0);
-
-        StatusChanged?.Invoke($"Caméra Studio active ({sampleName})");
+        StatusChanged?.Invoke("Mire SMPTE active (signal calibration)");
         double t = 0;
-        var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
 
         while (!ct.IsCancellationRequested)
         {
-            using var surface = SKSurface.Create(info);
-            var canvas = surface.Canvas;
-            canvas.Clear(SKColors.Black);
-
-            // Subtle breathing micro-motion so live filters/scopes feel alive
-            float zoom = 1.02f + 0.01f * MathF.Sin((float)t * 1.4f);
-            float dx = MathF.Sin((float)t * 0.9f) * 8f;
-            canvas.Save();
-            canvas.Translate(width * 0.5f + dx, height * 0.5f);
-            canvas.Scale(zoom, zoom);
-            canvas.Translate(-width * 0.5f, -height * 0.5f);
-            canvas.DrawImage(baseImg, new SKRect(0, 0, width, height), new SKSamplingOptions(SKFilterMode.Linear));
-            canvas.Restore();
-
-            var frame = surface.Snapshot();
+            using var frame = ProceduralMediaGenerator.RenderProceduralFrame(ProceduralMediaGenerator.SmpteBarsPreset, width, height, t);
             FrameCaptured?.Invoke(frame);
-            frame.Dispose();
-
-            t += 0.05;
-            try { await Task.Delay(50, ct); } catch (OperationCanceledException) { break; }
+            t += 0.1;
+            try { await Task.Delay(120, ct); } catch (OperationCanceledException) { break; }
         }
     }
 

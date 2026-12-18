@@ -3,14 +3,18 @@ using SkiaSharp;
 namespace OpenCraft.Rendering.Media;
 
 /// <summary>
-/// Resolves bundled studio sample photography across dev, Windows single-file, and macOS .app bundle layouts.
+/// Resolves genuine Unsplash preview photography (Assets/Previews) strictly for gallery swatch thumbnails and unit tests.
+/// Never injected into user projects, timelines, media bins, photo canvases, or webcams.
 /// </summary>
 public static class SampleAssetCatalog
 {
-    public const string PortraitFile = "portrait_cinema.png";
-    public const string UrbanNightFile = "urban_night.png";
-    public const string AlpineFile = "alpine_cinema.png";
-    public const string GreenScreenFile = "greenscreen_model.png";
+    public const string PortraitFile = "real_portrait.jpg";
+    public const string ManPortraitFile = "real_man.jpg";
+    public const string UrbanNightFile = "real_city_night.jpg";
+    public const string AlpineFile = "real_landscape.jpg";
+    public const string UrbanStreetFile = "real_urban.jpg";
+    public const string ScenicRoadFile = "real_road.jpg";
+    public const string GreenScreenFile = "real_man.jpg";
 
     public static string? ResolveSamplePath(string fileName)
     {
@@ -19,10 +23,10 @@ public static class SampleAssetCatalog
 
         string[] roots =
         [
-            Path.Combine(AppContext.BaseDirectory, "Assets", "Samples"),
-            Path.Combine(AppContext.BaseDirectory, "..", "Resources", "Assets", "Samples"),
-            Path.Combine(Directory.GetCurrentDirectory(), "src", "OpenCraft.Desktop", "Assets", "Samples"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Samples")
+            Path.Combine(AppContext.BaseDirectory, "Assets", "Previews"),
+            Path.Combine(AppContext.BaseDirectory, "..", "Resources", "Assets", "Previews"),
+            Path.Combine(Directory.GetCurrentDirectory(), "src", "OpenCraft.Desktop", "Assets", "Previews"),
+            Path.Combine(Directory.GetCurrentDirectory(), "Assets", "Previews")
         ];
 
         foreach (string root in roots)

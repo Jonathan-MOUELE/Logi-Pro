@@ -8,9 +8,9 @@
     <!-- Top Photo Brush & Tool Options Bar (Zero Emojis) -->
     <Border Grid.Row="0" Classes="panel" Padding="10,4" Margin="0,0,0,6">
       <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-        <Button Classes="accent" Click="OnOpenPhotoImageClick">
+        <Button Classes="primary" Click="OnOpenPhotoImageClick">
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <ctrl:LucideIcon Icon="folder" Size="13" Brush="#090B0E"/>
+            <ctrl:LucideIcon Icon="folder" Size="13" Brush="#080A0D"/>
             <TextBlock Text="Ouvrir Photo"/>
           </StackPanel>
         </Button>
@@ -43,25 +43,25 @@
           <StackPanel Spacing="6">
             <TextBlock Classes="sectionTitle" Text="OUTILS" Margin="0,0,0,4"/>
             <UniformGrid Columns="2">
-              <Button Classes="studio" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Brush}">
+              <Button Classes="studio" Classes.active="{Binding IsBrushToolActive}" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Brush}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <ctrl:LucideIcon Icon="brush" Size="13" Brush="#00C6D7"/>
                   <TextBlock Text="Pinceau"/>
                 </StackPanel>
               </Button>
-              <Button Classes="studio" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Eraser}">
+              <Button Classes="studio" Classes.active="{Binding IsEraserToolActive}" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Eraser}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <ctrl:LucideIcon Icon="eraser" Size="13"/>
                   <TextBlock Text="Gomme"/>
                 </StackPanel>
               </Button>
-              <Button Classes="studio" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.MaskBrush}">
+              <Button Classes="studio" Classes.active="{Binding IsMaskToolActive}" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.MaskBrush}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <ctrl:LucideIcon Icon="layers" Size="13"/>
                   <TextBlock Text="Masque"/>
                 </StackPanel>
               </Button>
-              <Button Classes="studio" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Crop}">
+              <Button Classes="studio" Classes.active="{Binding IsCropToolActive}" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Crop}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <ctrl:LucideIcon Icon="crop" Size="13"/>
                   <TextBlock Text="Recadrer"/>
@@ -100,11 +100,28 @@
 
       <!-- Center Interactive Skia Photo Canvas -->
       <Border Grid.Column="1" Classes="panel" Padding="8">
-        <ctrl:SkiaViewportControl x:Name="ViewportControl"
-                                  EnablePhotoInteraction="{Binding IsPhotoInteractionEnabled}"
-                                  IsCropMode="{Binding IsPhotoCropMode}"
-                                  ShowSplitComparison="{Binding ShowSplitComparison}"
-                                  SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
+        <Grid>
+          <ctrl:SkiaViewportControl x:Name="ViewportControl"
+                                    EnablePhotoInteraction="{Binding IsPhotoInteractionEnabled}"
+                                    IsCropMode="{Binding IsPhotoCropMode}"
+                                    ShowSplitComparison="{Binding ShowSplitComparison}"
+                                    SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
+          <Border IsVisible="{Binding IsPhotoBlank}" Background="#D814161D" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10"
+                  Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+            <StackPanel Spacing="10" HorizontalAlignment="Center">
+              <ctrl:LucideIcon Icon="image" Size="26" Brush="#00C6D7" HorizontalAlignment="Center"/>
+              <TextBlock Text="Canevas photo vierge" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/>
+              <TextBlock Text="Ouvrez ou glissez-déposez une image (PNG, JPG, WebP, HEIC) ou commencez à dessiner directement au pinceau."
+                         FontSize="11.5" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center"/>
+              <Button Classes="primary" HorizontalAlignment="Center" Click="OnOpenPhotoImageClick">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <ctrl:LucideIcon Icon="folder" Size="13" Brush="#080A0D"/>
+                  <TextBlock Text="Ouvrir une photo"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
+        </Grid>
       </Border>
 
       <!-- Right Layers & Rich Text Inspector -->
