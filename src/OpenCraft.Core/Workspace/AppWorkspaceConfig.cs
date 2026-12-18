@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace OpenCraft.Core.Workspace;
@@ -10,30 +11,47 @@ public sealed class HardwareSyncConfig
     public string OscFeedbackHost { get; set; } = "127.0.0.1";
     public bool RemoteDeckEnabled { get; set; }
     public int RemoteDeckPort { get; set; } = 17890;
+    public bool RemoteDeckAllowLan { get; set; }
+    public string RemoteDeckPin { get; set; } = GeneratePairingPin();
     public bool MidiEnabled { get; set; }
     public int MidiDeviceIndex { get; set; }
     public string WatchFolderPath { get; set; } = string.Empty;
     public bool WatchFolderEnabled { get; set; }
     public bool AutoCopyMediaToProject { get; set; } = true;
+
+    public static string GeneratePairingPin()
+    {
+        int code = RandomNumberGenerator.GetInt32(100000, 1000000);
+        return code.ToString();
+    }
 }
 
 /// <summary>
 /// Persistent application-level configuration stored under %APPDATA%\OpenCraft Studio\config.json (or macOS Application Support).
+/// Atomic writes prevent corruption on sudden power loss or crash.
 /// </summary>
 public sealed class AppWorkspaceConfig
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
-    public string SchemaVersion { get; set; } = "4.0";
+    public string SchemaVersion { get; set; } = "8.0";
     public bool WorkspaceConfigured { get; set; }
     public string BaseDraftsFolder { get; set; } = GetDefaultBaseDraftsFolder();
     public string PresetsFolder { get; set; } = GetDefaultPresetsFolder();
     public string CacheFolder { get; set; } = GetDefaultSubFolder("Cache");
     public string ProxiesFolder { get; set; } = GetDefaultSubFolder("Proxies");
+    public string PluginsFolder { get; set; } = GetDefaultSubFolder("Plugins");
     public string LogsFolder { get; set; } = GetDefaultSubFolder("Logs");
     public int AutoSaveIntervalSeconds { get; set; } = 30;
     public bool AutoClearCache { get; set; } = true;
     public string DefaultPreviewQuality { get; set; } = "Half";
+
+    // V8 Dynamic Studio Theme Engine (Default: Crimson Red per user preference, switchable to Blue / Green RGB / Cyan / Custom RGB)
+    public string UiThemePreset { get; set; } = "Crimson";
+    public byte CustomAccentR { get; set; } = 255;
+    public byte CustomAccentG { get; set; } = 45;
+    public byte CustomAccentB { get; set; } = 70;
+
     public HardwareSyncConfig HardwareSync { get; set; } = new();
 
     public static string GetAppDataRoot()
@@ -76,13 +94,28 @@ public sealed class AppWorkspaceConfig
                         loaded.CacheFolder = GetDefaultSubFolder("Cache");
                     if (string.IsNullOrWhiteSpace(loaded.ProxiesFolder))
                         loaded.ProxiesFolder = GetDefaultSubFolder("Proxies");
+                    if (string.IsNullOrWhiteSpace(loaded.PluginsFolder))
+                        loaded.PluginsFolder = GetDefaultSubFolder("Plugins");
                     if (string.IsNullOrWhiteSpace(loaded.LogsFolder))
                         loaded.LogsFolder = GetDefaultSubFolder("Logs");
+                    if (string.IsNullOrWhiteSpace(loaded.UiThemePreset))
+                        loaded.UiThemePreset = "Crimson";
                     loaded.HardwareSync ??= new HardwareSyncConfig();
+                    if (string.IsNullOrWhiteSpace(loaded.HardwareSync.RemoteDeckPin))
+                        loaded.HardwareSync.RemoteDeckPin = HardwareSyncConfig.GeneratePairingPin();
                     return loaded;
                 }
             }
-            catch { }
+            catch
+            {
+                // Back up corrupted config so startup never crashes
+                try
+                {
+                    string corruptBackup = path + $".corrupt_{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+                    File.Copy(path, corruptBackup, overwrite: true);
+                }
+                catch { }
+            }
         }
         return new AppWorkspaceConfig();
     }
@@ -93,6 +126,8 @@ public sealed class AppWorkspaceConfig
         string? dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(dir))
             Directory.CreateDirectory(dir);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOpts));
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOpts));
+        File.Move(tmp, path, overwrite: true);
     }
 }

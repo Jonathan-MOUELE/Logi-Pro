@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using OpenCraft.Core.Color;
 using OpenCraft.Core.Effects;
 using OpenCraft.Core.Photo;
+using OpenCraft.Core.Stickers;
 using OpenCraft.Core.Text;
 using OpenCraft.Core.Timeline;
 using OpenCraft.Rendering.Compositor;
+using OpenCraft.Rendering.Stickers;
 using OpenCraft.Rendering.Text;
 using SkiaSharp;
 
@@ -145,6 +147,30 @@ public static class ThumbnailPreviewGenerator
                 surface.Canvas.DrawRect(0, 0, ThumbW, ThumbH, bg);
             }
             TextOverlayRenderer.DrawStyledText(surface.Canvas, style, ThumbW, ThumbH, 1.0, 5.0);
+            using var img = surface.Snapshot();
+            return EncodePng(img);
+        });
+    }
+
+    public static byte[] RenderStickerThumbnailPng(StickerKind kind)
+    {
+        return Cache.GetOrAdd($"stk:{kind}", _ =>
+        {
+            var settings = StickerCatalog.CreateDefault(kind);
+            settings.Animated = false;
+            settings.Scale = 2.6f;
+
+            var info = new SKImageInfo(ThumbW, ThumbH, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var surface = SKSurface.Create(info);
+            using (var bg = new SKPaint())
+            {
+                bg.Shader = SKShader.CreateLinearGradient(
+                    new SKPoint(0, 0), new SKPoint(ThumbW, ThumbH),
+                    [new SKColor(28, 30, 42), new SKColor(15, 17, 24)],
+                    SKShaderTileMode.Clamp);
+                surface.Canvas.DrawRect(0, 0, ThumbW, ThumbH, bg);
+            }
+            StickerOverlayRenderer.DrawSticker(surface.Canvas, settings, ThumbW, ThumbH, 1.0);
             using var img = surface.Snapshot();
             return EncodePng(img);
         });

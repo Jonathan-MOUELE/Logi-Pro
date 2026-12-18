@@ -209,6 +209,23 @@ public class WorkspaceAndInterchangeTests
             new StringContent("""{"command":"timeline.split_clip"}""", Encoding.UTF8, "application/json"));
         string postResp = await post.Content.ReadAsStringAsync();
         Assert.Contains("timeline.split_clip", postResp);
+
+        // Security checks: forbidden command returns 403, guide works, PIN enforcement returns 401 when missing
+        using var forbidden = await http.PostAsync(
+            $"http://127.0.0.1:{httpPort}/api/command",
+            new StringContent("""{"command":"export.run"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        string guideJson = await http.GetStringAsync($"http://127.0.0.1:{httpPort}/api/guide");
+        Assert.Contains("Guide Studio OpenCraft V8", guideJson);
+
+        deck.RequirePinOnLoopback = true;
+        using var unauth = await http.GetAsync($"http://127.0.0.1:{httpPort}/api/status");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+        using var authedReq = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{httpPort}/api/status");
+        authedReq.Headers.Add("X-OpenCraft-Token", deck.PairingPin);
+        using var authedResp = await http.SendAsync(authedReq);
+        Assert.Equal(HttpStatusCode.OK, authedResp.StatusCode);
     }
 
     private static int GetFreeUdpPort()

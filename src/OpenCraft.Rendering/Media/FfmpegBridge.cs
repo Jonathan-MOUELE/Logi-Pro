@@ -141,12 +141,18 @@ public static class FfmpegBridge
             var psi = new ProcessStartInfo
             {
                 FileName = ffprobe,
-                Arguments = $"-v quiet -print_format json -show_format -show_streams \"{filePath}\"",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            psi.ArgumentList.Add("-v");
+            psi.ArgumentList.Add("quiet");
+            psi.ArgumentList.Add("-print_format");
+            psi.ArgumentList.Add("json");
+            psi.ArgumentList.Add("-show_format");
+            psi.ArgumentList.Add("-show_streams");
+            psi.ArgumentList.Add(filePath);
 
             using var proc = Process.Start(psi);
             if (proc == null)
@@ -242,12 +248,24 @@ public static class FfmpegBridge
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpeg,
-                Arguments = $"-ss {ts} -i \"{filePath}\" -frames:v 1 -f rawvideo -pix_fmt rgba -vf \"scale={targetWidth}:{targetHeight}:force_original_aspect_ratio=decrease,pad={targetWidth}:{targetHeight}:(ow-iw)/2:(oh-ih)/2\" pipe:1",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            psi.ArgumentList.Add("-ss");
+            psi.ArgumentList.Add(ts);
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(filePath);
+            psi.ArgumentList.Add("-frames:v");
+            psi.ArgumentList.Add("1");
+            psi.ArgumentList.Add("-f");
+            psi.ArgumentList.Add("rawvideo");
+            psi.ArgumentList.Add("-pix_fmt");
+            psi.ArgumentList.Add("rgba");
+            psi.ArgumentList.Add("-vf");
+            psi.ArgumentList.Add($"scale={targetWidth}:{targetHeight}:force_original_aspect_ratio=decrease,pad={targetWidth}:{targetHeight}:(ow-iw)/2:(oh-ih)/2");
+            psi.ArgumentList.Add("pipe:1");
 
             using var proc = Process.Start(psi);
             if (proc == null) return null;
@@ -338,23 +356,51 @@ public static class FfmpegBridge
         if (!string.IsNullOrEmpty(parentDir))
             Directory.CreateDirectory(parentDir);
 
-        string codecArgs = settings.Format switch
-        {
-            ExportFormat.Mov => "-c:v prores_ks -profile:v 3 -pix_fmt yuv422p10le",
-            ExportFormat.WebM => $"-c:v libvpx-vp9 -b:v {settings.BitrateKbps}k -pix_fmt yuv420p",
-            _ => $"-c:v {settings.VideoCodec} -b:v {settings.BitrateKbps}k -pix_fmt yuv420p -movflags +faststart"
-        };
-
         string fpsStr = fps.ToString("0.###", CultureInfo.InvariantCulture);
+        string safeCodec = new string((settings.VideoCodec ?? "libx264").Where(c => char.IsLetterOrDigit(c) || c == '_' || c == '-').ToArray());
+        if (string.IsNullOrWhiteSpace(safeCodec)) safeCodec = "libx264";
+        int safeBitrate = Math.Clamp(settings.BitrateKbps, 500, 500000);
+
         var psi = new ProcessStartInfo
         {
             FileName = ffmpeg,
-            Arguments = $"-y -f rawvideo -pix_fmt rgba -s {w}x{h} -r {fpsStr} -i pipe:0 {codecArgs} \"{settings.OutputPath}\"",
             RedirectStandardInput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        psi.ArgumentList.Add("-y");
+        psi.ArgumentList.Add("-f");
+        psi.ArgumentList.Add("rawvideo");
+        psi.ArgumentList.Add("-pix_fmt");
+        psi.ArgumentList.Add("rgba");
+        psi.ArgumentList.Add("-s");
+        psi.ArgumentList.Add($"{w}x{h}");
+        psi.ArgumentList.Add("-r");
+        psi.ArgumentList.Add(fpsStr);
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add("pipe:0");
+
+        if (settings.Format == ExportFormat.Mov)
+        {
+            psi.ArgumentList.Add("-c:v"); psi.ArgumentList.Add("prores_ks");
+            psi.ArgumentList.Add("-profile:v"); psi.ArgumentList.Add("3");
+            psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv422p10le");
+        }
+        else if (settings.Format == ExportFormat.WebM)
+        {
+            psi.ArgumentList.Add("-c:v"); psi.ArgumentList.Add("libvpx-vp9");
+            psi.ArgumentList.Add("-b:v"); psi.ArgumentList.Add($"{safeBitrate}k");
+            psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv420p");
+        }
+        else
+        {
+            psi.ArgumentList.Add("-c:v"); psi.ArgumentList.Add(safeCodec);
+            psi.ArgumentList.Add("-b:v"); psi.ArgumentList.Add($"{safeBitrate}k");
+            psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("yuv420p");
+            psi.ArgumentList.Add("-movflags"); psi.ArgumentList.Add("+faststart");
+        }
+        psi.ArgumentList.Add(settings.OutputPath);
 
         using var proc = Process.Start(psi);
         if (proc == null)
@@ -397,6 +443,61 @@ public static class FfmpegBridge
 
         long fileSize = new FileInfo(settings.OutputPath).Length;
         return new ExportExecutionResult(true, $"Export vidéo terminé ({totalFrames} images) : {settings.OutputPath}", settings.OutputPath, fileSize);
+    }
+
+    /// <summary>
+    /// Generates an editing proxy (720p/1080p) using ArgumentList (injection-safe) for 4K/8K/RAW camera files.
+    /// </summary>
+    public static async Task<string?> GenerateProxyAsync(
+        string sourceFilePath,
+        string proxiesDir,
+        int targetHeight = 720,
+        CancellationToken ct = default)
+    {
+        string? ffmpeg = FindFfmpegPath();
+        if (ffmpeg == null || !File.Exists(sourceFilePath)) return null;
+
+        Directory.CreateDirectory(proxiesDir);
+        string safeStem = Path.GetFileNameWithoutExtension(sourceFilePath);
+        string outPath = Path.Combine(proxiesDir, $"{safeStem}_proxy_{targetHeight}p.mp4");
+        if (File.Exists(outPath) && new FileInfo(outPath).Length > 1024)
+            return outPath;
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-y");
+        psi.ArgumentList.Add("-i");
+        psi.ArgumentList.Add(sourceFilePath);
+        psi.ArgumentList.Add("-vf");
+        psi.ArgumentList.Add($"scale=-2:{Math.Clamp(targetHeight, 360, 1080)}");
+        psi.ArgumentList.Add("-c:v");
+        psi.ArgumentList.Add("libx264");
+        psi.ArgumentList.Add("-preset");
+        psi.ArgumentList.Add("veryfast");
+        psi.ArgumentList.Add("-crf");
+        psi.ArgumentList.Add("22");
+        psi.ArgumentList.Add("-c:a");
+        psi.ArgumentList.Add("aac");
+        psi.ArgumentList.Add("-b:a");
+        psi.ArgumentList.Add("128k");
+        psi.ArgumentList.Add(outPath);
+
+        try
+        {
+            using var proc = Process.Start(psi);
+            if (proc == null) return null;
+            await proc.WaitForExitAsync(ct);
+            return proc.ExitCode == 0 && File.Exists(outPath) ? outPath : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static double ParseFraction(string? expr)

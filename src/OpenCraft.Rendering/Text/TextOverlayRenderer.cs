@@ -144,6 +144,65 @@ public static class TextOverlayRenderer
                 animShiftX = -(1f - EaseOutCubic(pIn)) * canvasWidth * 0.12f;
                 alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
+            case TextAnimationKind.Karaoke:
+            {
+                string[] words = style.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int wIdx = words.Length > 0 ? Math.Clamp((int)(pIn * words.Length), 0, words.Length - 1) : 0;
+                scaleMul = 1f + 0.04f * MathF.Sin((float)localTimeSec * 10f);
+                alphaMul = pOut;
+                _ = wIdx;
+                break;
+            }
+            case TextAnimationKind.WordPop:
+            {
+                string[] words = style.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                int showCount = Math.Clamp((int)Math.Ceiling(words.Length * Math.Max(0.25f, pIn)), 1, Math.Max(1, words.Length));
+                if (words.Length > 0) textToDraw = string.Join(' ', words.Take(showCount));
+                scaleMul = 0.88f + 0.12f * EaseOutBack(Math.Max(0.3f, pIn));
+                alphaMul = pOut;
+                break;
+            }
+            case TextAnimationKind.TrackingIn:
+                scaleMul = 1.18f - 0.18f * EaseOutCubic(pIn);
+                alphaMul = (0.4f + 0.6f * EaseOutCubic(pIn)) * pOut;
+                break;
+            case TextAnimationKind.WaveText:
+                animShiftY = MathF.Sin((float)localTimeSec * 5.2f) * canvasHeight * 0.018f;
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
+                break;
+            case TextAnimationKind.BounceText:
+                animShiftY = -MathF.Abs(MathF.Sin((float)localTimeSec * 6.5f)) * canvasHeight * 0.032f;
+                alphaMul = pOut;
+                break;
+            case TextAnimationKind.NeonFlicker:
+                float fl = MathF.Sin((float)localTimeSec * 42f) * MathF.Cos((float)localTimeSec * 19f);
+                alphaMul = (fl > -0.45f ? 1f : 0.45f) * pOut;
+                break;
+            case TextAnimationKind.DecodeHacker:
+            {
+                int reveal = Math.Clamp((int)Math.Floor(style.Text.Length * Math.Max(0.2f, pIn)), 0, style.Text.Length);
+                if (reveal < style.Text.Length)
+                {
+                    const string glyphPool = "01#@$%&*+=XZ79";
+                    var chars = style.Text.ToCharArray();
+                    int seed = (int)(localTimeSec * 24.0);
+                    for (int ci = reveal; ci < chars.Length; ci++)
+                        if (!char.IsWhiteSpace(chars[ci]))
+                            chars[ci] = glyphPool[(ci * 7 + seed) % glyphPool.Length];
+                    textToDraw = new string(chars);
+                }
+                alphaMul = pOut;
+                break;
+            }
+            case TextAnimationKind.RollCredits:
+                float rollProg = clipDurationSec > 0.1 ? (float)Math.Clamp(localTimeSec / clipDurationSec, 0, 1) : 0.5f;
+                animShiftY = (0.45f - rollProg * 0.90f) * canvasHeight;
+                alphaMul = pOut;
+                break;
+            case TextAnimationKind.RevealMask:
+                animShiftY = (1f - EaseOutCubic(pIn)) * canvasHeight * 0.045f;
+                alphaMul = EaseOutCubic(pIn) * pOut;
+                break;
         }
 
         alphaMul = Math.Clamp(alphaMul * baseOpacity, 0f, 1f);

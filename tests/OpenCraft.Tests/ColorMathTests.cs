@@ -49,7 +49,7 @@ public class ColorMathTests
     [Fact]
     public void AllBuiltInLutsResolveValid3DTables()
     {
-        Assert.Equal(12, BuiltInLuts.Catalog.Count);
+        Assert.Equal(32, BuiltInLuts.Catalog.Count);
         foreach (var info in BuiltInLuts.Catalog)
         {
             var lut = BuiltInLuts.Resolve(info.Id);

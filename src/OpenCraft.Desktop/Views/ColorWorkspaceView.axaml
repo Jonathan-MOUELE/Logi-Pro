@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
+             xmlns:ai="clr-namespace:OpenCraft.Core.AI;assembly=OpenCraft.Core"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
              xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.ColorWorkspaceView"
@@ -9,33 +10,43 @@
     <!-- Top Row: Live Skia Viewport | Live Video Scopes -->
     <Grid Grid.Row="0" ColumnDefinitions="*,5,440">
       <Border Grid.Column="0" Classes="panel" Padding="8">
-        <Grid RowDefinitions="*,34">
+        <Grid RowDefinitions="*,Auto,Auto">
           <ctrl:SkiaViewportControl x:Name="ViewportControl"
                                     Grid.Row="0"
                                     ShowSplitComparison="{Binding ShowSplitComparison}"
                                     SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
-          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-            <TextBlock Text="Cible:" VerticalAlignment="Center" FontSize="11.5" Foreground="#9CA3B5"/>
-            <ComboBox SelectedIndex="{Binding ColorTargetIndex}" Width="165">
+          <WrapPanel Grid.Row="1" Margin="0,6,0,2">
+            <TextBlock Text="Cible:" VerticalAlignment="Center" FontSize="11.5" Foreground="#9CA3B5" Margin="0,0,6,4"/>
+            <ComboBox SelectedIndex="{Binding ColorTargetIndex}" Width="148" Margin="0,0,6,4">
               <ComboBoxItem Content="Clip Sélectionné"/>
               <ComboBoxItem Content="Timeline Master"/>
               <ComboBoxItem Content="Document Photo"/>
             </ComboBox>
-            <CheckBox Content="Split A/B" IsChecked="{Binding ShowSplitComparison}" FontSize="11.5"/>
-            <Button Classes="primary" Padding="9,4" Command="{Binding AutoBalanceColorCommand}" ToolTip.Tip="Équilibrage automatique exposition &amp; balance des blancs">
+            <CheckBox Content="Split A/B" IsChecked="{Binding ShowSplitComparison}" FontSize="11.5" Margin="0,0,6,4"/>
+            <ComboBox ItemsSource="{Binding AiColorStyles}" SelectedItem="{Binding SelectedAiColorStyle}" Width="208" Margin="0,0,6,4" ToolTip.Tip="Style IA Colorimétrie (ai-color-config.json)">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="ai:AiGradingStylePreset">
+                  <TextBlock Text="{Binding DisplayName}" FontSize="11"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Classes="primary" Padding="9,4" Margin="0,0,6,4" Command="{Binding AnalyzeAndApplyAiColorCommand}" ToolTip.Tip="Analyse pixel/scopes IA locale + correction auto (ai-color-config.json)">
               <StackPanel Orientation="Horizontal" Spacing="5">
-                <ctrl:LucideIcon Icon="wand" Size="12" Brush="#070A0F"/>
-                <TextBlock Text="Auto" FontSize="11"/>
+                <ctrl:LucideIcon Icon="sparkles" Size="12" Brush="{DynamicResource AccentOnBrush}"/>
+                <TextBlock Text="IA Couleur" FontSize="11" FontWeight="Bold"/>
               </StackPanel>
             </Button>
-            <Button Classes="studio" Content="Copier" Padding="8,4" Command="{Binding CopySelectedGradeCommand}"/>
-            <Button Classes="studio" Content="Coller" Padding="8,4" IsEnabled="{Binding HasCopiedColorGrade}" Command="{Binding PasteGradeToSelectedCommand}"/>
-            <Button Classes="studio" Content="Bypass" Padding="8,4" Command="{Binding ToggleGradeBypassCommand}"/>
-            <Button Classes="studio" Content="Reset" Padding="8,4" Command="{Binding ResetColorGradeCommand}"/>
-            <Border Background="#181D29" BorderBrush="#283044" BorderThickness="1" CornerRadius="5" Padding="8,4" VerticalAlignment="Center">
+            <Button Classes="studio" Content="Auto" Padding="8,4" Margin="0,0,4,4" Command="{Binding AutoBalanceColorCommand}"/>
+            <Button Classes="studio" Content="Copier" Padding="8,4" Margin="0,0,4,4" Command="{Binding CopySelectedGradeCommand}"/>
+            <Button Classes="studio" Content="Coller" Padding="8,4" Margin="0,0,4,4" IsEnabled="{Binding HasCopiedColorGrade}" Command="{Binding PasteGradeToSelectedCommand}"/>
+            <Button Classes="studio" Content="Bypass" Padding="8,4" Margin="0,0,4,4" Command="{Binding ToggleGradeBypassCommand}"/>
+            <Button Classes="studio" Content="Reset" Padding="8,4" Margin="0,0,6,4" Command="{Binding ResetColorGradeCommand}"/>
+            <Button Classes="studio" Content="JSON IA" Padding="7,4" Margin="0,0,6,4" Command="{Binding OpenAiColorConfigJsonCommand}" ToolTip.Tip="Ouvrir Presets/AI/ai-color-config.json"/>
+            <Border Background="#181D29" BorderBrush="#283044" BorderThickness="1" CornerRadius="5" Padding="8,4" Margin="0,0,0,4" VerticalAlignment="Center">
               <TextBlock Text="{Binding ActiveLutName, StringFormat='LUT: {0}'}" FontSize="11" Foreground="#F59E0B"/>
             </Border>
-          </StackPanel>
+          </WrapPanel>
+          <TextBlock Grid.Row="2" Text="{Binding AiColorDiagnosticText}" FontSize="11" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="2,2,2,0"/>
         </Grid>
       </Border>
 
@@ -58,18 +69,19 @@
     <!-- Bottom DaVinci Color Grading Deck -->
     <Border Grid.Row="2" Classes="panel" Padding="8">
       <TabControl SelectedIndex="{Binding ColorDeckTabIndex}">
-        <!-- Tab 1: 4-Way Color Wheels & Primary Controls -->
+        <!-- Tab 1: 4-Way Color Wheels & Primary Controls (Responsive, zero left clipping) -->
         <TabItem Header="Roues &amp; Primaires">
-          <Grid ColumnDefinitions="Auto,*" Margin="0,6,0,0">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <ctrl:ColorWheelControl x:Name="LiftWheel" Title="LIFT (Ombres)" Width="154" Height="218" DefaultMaster="0"/>
-              <ctrl:ColorWheelControl x:Name="GammaWheel" Title="GAMMA (Médiums)" Width="154" Height="218" DefaultMaster="0"/>
-              <ctrl:ColorWheelControl x:Name="GainWheel" Title="GAIN (Hautes Lum.)" Width="154" Height="218" DefaultMaster="1"/>
-              <ctrl:ColorWheelControl x:Name="OffsetWheel" Title="OFFSET (Global)" Width="154" Height="218" DefaultMaster="0"/>
-            </StackPanel>
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+            <Grid ColumnDefinitions="Auto,*" MinWidth="1060">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
+                <ctrl:ColorWheelControl x:Name="LiftWheel" Title="LIFT (Ombres)" Width="136" Height="204" DefaultMaster="0"/>
+                <ctrl:ColorWheelControl x:Name="GammaWheel" Title="GAMMA (Médiums)" Width="136" Height="204" DefaultMaster="0"/>
+                <ctrl:ColorWheelControl x:Name="GainWheel" Title="GAIN (Hautes Lum.)" Width="136" Height="204" DefaultMaster="1"/>
+                <ctrl:ColorWheelControl x:Name="OffsetWheel" Title="OFFSET (Global)" Width="136" Height="204" DefaultMaster="0"/>
+              </StackPanel>
 
-            <ScrollViewer Grid.Column="1" Margin="14,0,0,0">
-              <UniformGrid Columns="3">
+              <ScrollViewer Grid.Column="1" Margin="12,0,0,0">
+                <UniformGrid Columns="3">
                 <StackPanel Margin="6,2">
                   <TextBlock Text="{Binding GradeExposure, StringFormat='Exposition : {0:F2} EV'}" FontSize="11"/>
                   <Slider Minimum="-4" Maximum="4" Value="{Binding GradeExposure}"/>
@@ -122,8 +134,9 @@
                   <Slider Minimum="0" Maximum="1" Value="{Binding GradeVignette}"/>
                 </StackPanel>
               </UniformGrid>
-            </ScrollViewer>
-          </Grid>
+              </ScrollViewer>
+            </Grid>
+          </ScrollViewer>
         </TabItem>
 
         <!-- Tab 2: Spline Tone Curves (Y / R / G / B) -->

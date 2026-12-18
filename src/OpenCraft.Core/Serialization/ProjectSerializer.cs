@@ -20,13 +20,18 @@ public static class ProjectSerializer
         JsonSerializer.Deserialize<ProjectDocument>(json, JsonOptions)
         ?? throw new InvalidDataException("Impossible de désérialiser le document projet .ocproj.");
 
+    /// <summary>
+    /// Atomic write (.tmp -> rename) so project files are never half-written or corrupted on crash.
+    /// </summary>
     public static void SaveToFile(ProjectDocument document, string filePath)
     {
         string? dir = Path.GetDirectoryName(filePath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         document.FilePath = filePath;
-        File.WriteAllText(filePath, Serialize(document));
+        string tmpPath = filePath + ".tmp";
+        File.WriteAllText(tmpPath, Serialize(document));
+        File.Move(tmpPath, filePath, overwrite: true);
     }
 
     public static ProjectDocument LoadFromFile(string filePath)

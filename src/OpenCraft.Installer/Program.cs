@@ -11,7 +11,7 @@ namespace OpenCraft.Installer;
 internal static class Program
 {
     public const string AppDisplayName = "OpenCraft Studio";
-    public const string AppVersion = "7.0.0";
+    public const string AppVersion = "8.0.0";
     public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCraftStudio";
 
     [STAThread]
@@ -20,6 +20,7 @@ internal static class Program
         bool silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase) || a.Equals("--quiet", StringComparison.OrdinalIgnoreCase) || a.Equals("/S", StringComparison.OrdinalIgnoreCase));
         bool uninstall = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
         bool noShortcuts = args.Any(a => a.Equals("--no-shortcuts", StringComparison.OrdinalIgnoreCase));
+        bool noRegistry = args.Any(a => a.Equals("--no-registry", StringComparison.OrdinalIgnoreCase));
 
         string? installDir = GetOpt(args, "--install-dir");
         string? draftsDir = GetOpt(args, "--drafts-dir");
@@ -62,7 +63,7 @@ internal static class Program
             string targetDrafts = draftsDir ?? GetDefaultDraftsDir();
             try
             {
-                PerformInstall(targetDir, targetDrafts, createShortcuts: !noShortcuts, configDirOverride: configDir);
+                PerformInstall(targetDir, targetDrafts, createShortcuts: !noShortcuts, configDirOverride: configDir, writeRegistry: !noRegistry);
                 return 0;
             }
             catch (Exception ex)
@@ -93,9 +94,9 @@ internal static class Program
         catch { return null; }
     }
 
-    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<(int Percent, string Message)>? progress = null, string? configDirOverride = null)
+    public static void PerformInstall(string installDir, string draftsDir, bool createShortcuts, IProgress<(int Percent, string Message)>? progress = null, string? configDirOverride = null, bool writeRegistry = true)
     {
-        progress?.Report((4, "Préparation des dossiers studio..."));
+        progress?.Report((4, "Préparation des dossiers studio V8..."));
         Directory.CreateDirectory(installDir);
         Directory.CreateDirectory(draftsDir);
 
@@ -107,6 +108,7 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(presetsAppDir, "TextTemplates"));
         Directory.CreateDirectory(Path.Combine(presetsAppDir, "HardwareProfiles"));
         Directory.CreateDirectory(Path.Combine(presetsAppDir, "Export"));
+        Directory.CreateDirectory(Path.Combine(presetsAppDir, "AI"));
 
         progress?.Report((8, "Extraction d'OpenCraft Studio et des bibliothèques GPU..."));
         ExtractEmbeddedPayload(installDir, progress);
@@ -119,7 +121,7 @@ internal static class Program
             File.Copy(currentExe, uninstallExe, overwrite: true);
         }
 
-        progress?.Report((84, "Initialisation du dossier Drafts, 12 polices OFL & 12 LUTs .cube..."));
+        progress?.Report((84, "Initialisation Drafts, 98 polices Google Fonts, 32 LUTs & profils Pro..."));
         string cliExe = Path.Combine(installDir, "opencraft-cli.exe");
         if (File.Exists(cliExe))
         {
@@ -146,33 +148,36 @@ internal static class Program
 
         string mainExe = Path.Combine(installDir, "OpenCraftStudio.exe");
 
-        progress?.Report((92, "Enregistrement dans Paramètres Windows > Applications & .ocproj..."));
-        using (var key = Registry.CurrentUser.CreateSubKey(UninstallRegKey))
+        if (writeRegistry)
         {
-            key.SetValue("DisplayName", AppDisplayName);
-            key.SetValue("DisplayVersion", AppVersion);
-            key.SetValue("Publisher", "OpenCraft Studio (Open Source MIT)");
-            key.SetValue("InstallLocation", installDir);
-            key.SetValue("DisplayIcon", mainExe);
-            key.SetValue("UninstallString", $"\"{uninstallExe}\" --uninstall");
-            key.SetValue("QuietUninstallString", $"\"{uninstallExe}\" --uninstall --quiet");
-            key.SetValue("EstimatedSize", estimatedKb, RegistryValueKind.DWord);
-            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-            key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
-        }
+            progress?.Report((92, "Enregistrement dans Paramètres Windows > Applications & .ocproj..."));
+            using (var key = Registry.CurrentUser.CreateSubKey(UninstallRegKey))
+            {
+                key.SetValue("DisplayName", AppDisplayName);
+                key.SetValue("DisplayVersion", AppVersion);
+                key.SetValue("Publisher", "OpenCraft Studio (Open Source MIT)");
+                key.SetValue("InstallLocation", installDir);
+                key.SetValue("DisplayIcon", mainExe);
+                key.SetValue("UninstallString", $"\"{uninstallExe}\" --uninstall");
+                key.SetValue("QuietUninstallString", $"\"{uninstallExe}\" --uninstall --quiet");
+                key.SetValue("EstimatedSize", estimatedKb, RegistryValueKind.DWord);
+                key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                key.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
+            }
 
-        using (var extKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.ocproj"))
-        {
-            extKey.SetValue("", "OpenCraft.Project");
-        }
-        using (var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\OpenCraft.Project"))
-        {
-            progKey.SetValue("", "Projet OpenCraft Studio");
-            using var iconKey = progKey.CreateSubKey("DefaultIcon");
-            iconKey.SetValue("", $"\"{mainExe}\",0");
-            using var cmdKey = progKey.CreateSubKey(@"shell\open\command");
-            cmdKey.SetValue("", $"\"{mainExe}\" \"%1\"");
+            using (var extKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.ocproj"))
+            {
+                extKey.SetValue("", "OpenCraft.Project");
+            }
+            using (var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\OpenCraft.Project"))
+            {
+                progKey.SetValue("", "Projet OpenCraft Studio");
+                using var iconKey = progKey.CreateSubKey("DefaultIcon");
+                iconKey.SetValue("", $"\"{mainExe}\",0");
+                using var cmdKey = progKey.CreateSubKey(@"shell\open\command");
+                cmdKey.SetValue("", $"\"{mainExe}\" \"%1\"");
+            }
         }
 
         if (createShortcuts && File.Exists(mainExe))
@@ -247,11 +252,13 @@ internal static class Program
         int total = Math.Max(1, archive.Entries.Count);
         int done = 0;
         string fullInstall = Path.GetFullPath(installDir);
+        string fullInstallWithSep = fullInstall.EndsWith(Path.DirectorySeparatorChar) ? fullInstall : fullInstall + Path.DirectorySeparatorChar;
 
         foreach (var entry in archive.Entries)
         {
             string dest = Path.GetFullPath(Path.Combine(fullInstall, entry.FullName));
-            if (!dest.StartsWith(fullInstall, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!dest.StartsWith(fullInstallWithSep, StringComparison.OrdinalIgnoreCase) &&
+                !dest.Equals(fullInstall, StringComparison.OrdinalIgnoreCase)) continue;
 
             if (string.IsNullOrEmpty(entry.Name))
             {

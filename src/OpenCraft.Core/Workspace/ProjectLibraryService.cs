@@ -36,7 +36,8 @@ public sealed record ProjectDraftSummary(
     int ClipCount,
     long SizeBytes,
     DateTime ModifiedUtc,
-    bool InTrash);
+    bool InTrash,
+    string? ThumbnailPath = null);
 
 /// <summary>
 /// Manages real project draft folders under the user's configured BaseDraftsFolder (CapCut/DaVinci layout).
@@ -172,7 +173,9 @@ public static class ProjectLibraryService
                 CreatedUtc = createdUtc,
                 ModifiedUtc = DateTime.UtcNow
             };
-            File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, JsonOpts));
+            string metaTmp = metaPath + ".tmp";
+            File.WriteAllText(metaTmp, JsonSerializer.Serialize(meta, JsonOpts));
+            File.Move(metaTmp, metaPath, overwrite: true);
 
             if (writeAutosaveBackup)
             {
@@ -194,6 +197,47 @@ public static class ProjectLibraryService
         }
 
         return doc.FilePath;
+    }
+
+    public static string? SaveDraftThumbnail(ProjectDocument doc, byte[] pngBytes)
+    {
+        if (string.IsNullOrWhiteSpace(doc.FilePath) || pngBytes.Length == 0) return null;
+        try
+        {
+            string? folderPath = Path.GetDirectoryName(doc.FilePath);
+            if (string.IsNullOrWhiteSpace(folderPath)) return null;
+            Directory.CreateDirectory(folderPath);
+            string thumbPath = Path.Combine(folderPath, "thumbnail.png");
+            string tmp = thumbPath + ".tmp";
+            File.WriteAllBytes(tmp, pngBytes);
+            File.Move(tmp, thumbPath, overwrite: true);
+            return thumbPath;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? FindDraftThumbnailPath(string draftDir)
+    {
+        string explicitThumb = Path.Combine(draftDir, "thumbnail.png");
+        if (File.Exists(explicitThumb)) return explicitThumb;
+        string jpgThumb = Path.Combine(draftDir, "thumbnail.jpg");
+        if (File.Exists(jpgThumb)) return jpgThumb;
+
+        string mediaDir = Path.Combine(draftDir, "media");
+        if (Directory.Exists(mediaDir))
+        {
+            try
+            {
+                string? img = Directory.EnumerateFiles(mediaDir)
+                    .FirstOrDefault(f => MediaFormats.ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()));
+                if (!string.IsNullOrEmpty(img)) return img;
+            }
+            catch { }
+        }
+        return null;
     }
 
     public static List<ProjectDraftSummary> ScanDrafts(string baseDraftsFolder)
@@ -264,6 +308,7 @@ public static class ProjectLibraryService
             }
 
             long bytes = CalculateDirectorySize(dir);
+            string? thumbPath = FindDraftThumbnailPath(dir);
             sink.Add(new ProjectDraftSummary(
                 meta.Id,
                 meta.Name,
@@ -278,7 +323,8 @@ public static class ProjectLibraryService
                 meta.ClipCount,
                 bytes,
                 meta.ModifiedUtc,
-                inTrash));
+                inTrash,
+                thumbPath));
         }
     }
 

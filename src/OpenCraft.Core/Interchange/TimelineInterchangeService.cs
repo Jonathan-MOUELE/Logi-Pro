@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using OpenCraft.Core.Text;
 using OpenCraft.Core.Time;
@@ -92,7 +93,7 @@ public static class TimelineInterchangeService
             }
             else if (lastClip != null && line.StartsWith("* SOURCE FILE:", StringComparison.OrdinalIgnoreCase))
             {
-                string srcPath = line[14..].Trim();
+                string srcPath = SanitizeImportedMediaPath(line[14..].Trim());
                 var existing = project.MediaBin.FirstOrDefault(a => string.Equals(a.FilePath, srcPath, StringComparison.OrdinalIgnoreCase));
                 if (existing == null && !string.IsNullOrWhiteSpace(srcPath))
                 {
@@ -186,7 +187,23 @@ public static class TimelineInterchangeService
 
     public static int ImportFcpxml(ProjectDocument project, string xmlContent)
     {
-        var doc = XDocument.Parse(xmlContent);
+        if (string.IsNullOrWhiteSpace(xmlContent) || xmlContent.Length > 20_000_000)
+            throw new InvalidDataException("Contenu FCPXML vide ou trop volumineux (>20 Mo).");
+
+        // Security: prohibit external DTD / XXE entity resolution
+        string safeXml = Regex.Replace(xmlContent, @"<!DOCTYPE\s+fcpxml\s*>", "", RegexOptions.IgnoreCase);
+        var xmlSettings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = 20_000_000
+        };
+        XDocument doc;
+        using (var sr = new StringReader(safeXml))
+        using (var xr = XmlReader.Create(sr, xmlSettings))
+        {
+            doc = XDocument.Load(xr);
+        }
         var assetMap = new Dictionary<string, (string Name, string Src)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var assetEl in doc.Descendants("asset"))
@@ -196,7 +213,8 @@ public static class TimelineInterchangeService
             string name = assetEl.Attribute("name")?.Value ?? id;
             string src = assetEl.Attribute("src")?.Value ?? "";
             if (src.StartsWith("file://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(src, UriKind.Absolute, out var uri))
-                src = uri.LocalPath;
+                src = uri.IsUnc ? "" : uri.LocalPath;
+            src = SanitizeImportedMediaPath(src);
             assetMap[id] = (name, src);
         }
 
@@ -521,5 +539,21 @@ public static class TimelineInterchangeService
     {
         string norm = token.Replace(',', '.');
         return TimeSpan.TryParse(norm, CultureInfo.InvariantCulture, out var ts) ? ts.TotalSeconds : 0.0;
+    }
+
+    public static string SanitizeImportedMediaPath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return string.Empty;
+        if (rawPath.Contains('\0')) return string.Empty;
+        string trimmed = rawPath.Trim();
+        // Block UNC / SMB remote share paths and HTTP(S) schemes to prevent SSRF / NTLM credential leaks
+        if (trimmed.StartsWith(@"\\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal) ||
+            trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+        return trimmed;
     }
 }

@@ -1,4 +1,6 @@
+using OpenCraft.Core.AI;
 using OpenCraft.Core.Color;
+using OpenCraft.Core.Hardware;
 using OpenCraft.Core.Text;
 
 namespace OpenCraft.Core.Workspace;
@@ -41,6 +43,7 @@ public static class PresetDirectoryInitializer
         string textDir = Path.Combine(presets, "TextTemplates");
         string hwDir = Path.Combine(presets, "HardwareProfiles");
         string exportDir = Path.Combine(presets, "Export");
+        string aiDir = Path.Combine(presets, "AI");
 
         Directory.CreateDirectory(fontsDir);
         Directory.CreateDirectory(lutsDir);
@@ -48,6 +51,7 @@ public static class PresetDirectoryInitializer
         Directory.CreateDirectory(textDir);
         Directory.CreateDirectory(hwDir);
         Directory.CreateDirectory(exportDir);
+        Directory.CreateDirectory(aiDir);
 
         // Copy bundled Presets from application directory if available
         string baseDir = appBaseDirOverride ?? AppContext.BaseDirectory;
@@ -65,9 +69,11 @@ public static class PresetDirectoryInitializer
             break;
         }
 
-        // Populate .cube LUTs and .json text presets if missing
+        // Populate .cube LUTs, .json text presets, camera hardware profiles, and AI colorimetry config
         BuiltInLuts.ExportBuiltInLutsToDirectory(lutsDir);
         TextStyleSettings.ExportPresetsToDirectory(textDir);
+        CameraProfileCatalog.EnsureProfileFile(hwDir);
+        AiColorConfigStore.EnsureConfigFile(aiDir);
     }
 
     public static void CopyMissingFiles(string sourceDir, string targetDir)

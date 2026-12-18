@@ -95,7 +95,51 @@ public static class GlTransitionsSksl
         new(TransitionType.SquaresWire, "Grille Élastique", "Formes"),
         new(TransitionType.StereoViewer, "Visionneuse Stéréo", "Caméra"),
         new(TransitionType.DirectionalEasing, "Glissement Fluide", "Caméra"),
-        new(TransitionType.UndulatingBurnOut, "Onde Brûlante", "Lumière")
+        new(TransitionType.UndulatingBurnOut, "Onde Brûlante", "Lumière"),
+
+        // V8 Extended Pro Transitions (+41 -> 106 GPU SkSL transitions)
+        new(TransitionType.AdditiveDissolve, "Fondu Additif", "Lumière"),
+        new(TransitionType.NonAdditiveDissolve, "Fondu Non-Additif", "Basique"),
+        new(TransitionType.DipToColor, "Fondu Couleur", "Lumière"),
+        new(TransitionType.FilmDissolve, "Fondu Pellicule", "Basique"),
+        new(TransitionType.SmoothCut, "Coupe Douce", "Basique"),
+        new(TransitionType.FlashWhite, "Flash Caméra Blanc", "Lumière"),
+        new(TransitionType.FlashBlack, "Strobe Noir", "Lumière"),
+        new(TransitionType.ExposureFlash, "Flash Exposition", "Lumière"),
+        new(TransitionType.WhipPanLeft, "Filé Rapide Gauche", "Tendances"),
+        new(TransitionType.WhipPanRight, "Filé Rapide Droite", "Tendances"),
+        new(TransitionType.WhipPanUp, "Filé Rapide Haut", "Tendances"),
+        new(TransitionType.WhipPanDown, "Filé Rapide Bas", "Tendances"),
+        new(TransitionType.PushLeft, "Poussée Gauche", "Caméra"),
+        new(TransitionType.PushRight, "Poussée Droite", "Caméra"),
+        new(TransitionType.PushDown, "Poussée Bas", "Caméra"),
+        new(TransitionType.SlideUp, "Glissement Haut", "Basique"),
+        new(TransitionType.SlideDown, "Glissement Bas", "Basique"),
+        new(TransitionType.PullIn, "Pull-In Caméra", "Caméra"),
+        new(TransitionType.PullOut, "Pull-Out Caméra", "Caméra"),
+        new(TransitionType.CrashZoom, "Crash Zoom Viral", "Tendances"),
+        new(TransitionType.SpinClockwise, "Rotation Horaire", "Caméra"),
+        new(TransitionType.SpinCounterClockwise, "Rotation Anti-Hor.", "Caméra"),
+        new(TransitionType.ShakeCut, "Coupe Tremblement", "Tendances"),
+        new(TransitionType.DropCut, "Chute Gravité", "Caméra"),
+        new(TransitionType.RiseCut, "Montée Dynamique", "Caméra"),
+        new(TransitionType.BarnDoors, "Portes de Grange", "Formes"),
+        new(TransitionType.ClockWipe, "Balayage Horloge", "Formes"),
+        new(TransitionType.VenetianBlinds, "Stores Vénitiens", "Formes"),
+        new(TransitionType.Checkerboard, "Damier", "Formes"),
+        new(TransitionType.ZigZag, "Zig-Zag", "Formes"),
+        new(TransitionType.IrisBox, "Iris Carré", "Formes"),
+        new(TransitionType.IrisDiamond, "Iris Losange", "Formes"),
+        new(TransitionType.IrisStar, "Iris Étoile", "Formes"),
+        new(TransitionType.SplitScreen, "Écran Scindé", "Formes"),
+        new(TransitionType.PageTurn, "Page Tournée Pro", "Caméra"),
+        new(TransitionType.RgbShiftCut, "Décalage RGB Cut", "Glitch"),
+        new(TransitionType.CubeSpin3D, "Rotation Cube 3D", "Caméra"),
+        new(TransitionType.Flip3D, "Retournement 3D", "Caméra"),
+        new(TransitionType.Fold3D, "Pliage 3D", "Caméra"),
+        new(TransitionType.InkBleed, "Tache d'Encre", "Distorsion"),
+        new(TransitionType.BrushStroke, "Coup de Pinceau", "Distorsion"),
+        new(TransitionType.PaperTear, "Déchirure Papier", "Tendances")
     ];
 
     public static SKRuntimeEffect? GetCustomEffect(string id) =>
@@ -877,6 +921,371 @@ half4 main(float2 coord) {
     float m = smoothstep(dist - 0.03, dist + 0.03, p * 1.45);
     half4 baseCol = mix(getFrom(uv, res), getTo(uv, res), half(m));
     return half4(clamp(baseCol.rgb + half3(1.0, 0.55, 0.15) * half(ring * 0.8), half3(0.0), half3(1.0)), half(1.0));
+}",
+        TransitionType.AdditiveDissolve => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    half4 a = getFrom(uv, res);
+    half4 b = getTo(uv, res);
+    half3 addCol = clamp(a.rgb * half(1.0 - p * 0.5) + b.rgb * half(p * 1.25), half3(0.0), half3(1.0));
+    return half4(mix(mix(a.rgb, b.rgb, half(p)), addCol, half(sin(p * 3.14159))), half(1.0));
+}",
+        TransitionType.NonAdditiveDissolve => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    half4 a = getFrom(uv, res);
+    half4 b = getTo(uv, res);
+    return half4(max(a.rgb * half(1.0 - p), b.rgb * half(p)), half(1.0));
+}",
+        TransitionType.DipToColor => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float f = 1.0 - abs(p - 0.5) * 2.0;
+    half4 c = p < 0.5 ? getFrom(uv, res) : getTo(uv, res);
+    return half4(mix(c.rgb, half3(0.95, 0.14, 0.25), half(f)), half(1.0));
+}",
+        TransitionType.FilmDissolve => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    half3 a = pow(max(getFrom(uv, res).rgb, half3(0.001)), half3(2.2));
+    half3 b = pow(max(getTo(uv, res).rgb, half3(0.001)), half3(2.2));
+    return half4(pow(mix(a, b, half(p)), half3(1.0 / 2.2)), half(1.0));
+}",
+        TransitionType.SmoothCut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float e = p * p * (3.0 - 2.0 * p);
+    float2 off = (uv - 0.5) * sin(p * 3.14159) * 0.04;
+    return mix(getFrom(uv + off, res), getTo(uv - off, res), half(e));
+}",
+        TransitionType.FlashWhite or TransitionType.ExposureFlash => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float peak = exp(-pow((p - 0.5) * 6.0, 2.0));
+    half4 c = p < 0.5 ? getFrom(uv, res) : getTo(uv, res);
+    return half4(clamp(c.rgb * half(1.0 + peak * 2.2) + half3(peak * 0.6), half3(0.0), half3(1.0)), half(1.0));
+}",
+        TransitionType.FlashBlack => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float dark = 1.0 - exp(-pow((p - 0.5) * 6.5, 2.0));
+    half4 c = p < 0.5 ? getFrom(uv, res) : getTo(uv, res);
+    return half4(c.rgb * half(dark), half(1.0));
+}",
+        TransitionType.WhipPanLeft => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float blur = sin(p * 3.14159) * 0.06;
+    half4 acc = half4(0.0);
+    for (int i = -2; i <= 2; i++) {
+        float x = uv.x + p + float(i) * blur * 0.5;
+        acc += x < 1.0 ? getFrom(float2(x, uv.y), res) : getTo(float2(x - 1.0, uv.y), res);
+    }
+    return acc / half(5.0);
+}",
+        TransitionType.WhipPanRight => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float blur = sin(p * 3.14159) * 0.06;
+    half4 acc = half4(0.0);
+    for (int i = -2; i <= 2; i++) {
+        float x = uv.x - p + float(i) * blur * 0.5;
+        acc += x >= 0.0 ? getFrom(float2(x, uv.y), res) : getTo(float2(x + 1.0, uv.y), res);
+    }
+    return acc / half(5.0);
+}",
+        TransitionType.WhipPanUp => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float blur = sin(p * 3.14159) * 0.06;
+    half4 acc = half4(0.0);
+    for (int i = -2; i <= 2; i++) {
+        float y = uv.y + p + float(i) * blur * 0.5;
+        acc += y < 1.0 ? getFrom(float2(uv.x, y), res) : getTo(float2(uv.x, y - 1.0), res);
+    }
+    return acc / half(5.0);
+}",
+        TransitionType.WhipPanDown => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float blur = sin(p * 3.14159) * 0.06;
+    half4 acc = half4(0.0);
+    for (int i = -2; i <= 2; i++) {
+        float y = uv.y - p + float(i) * blur * 0.5;
+        acc += y >= 0.0 ? getFrom(float2(uv.x, y), res) : getTo(float2(uv.x, y + 1.0), res);
+    }
+    return acc / half(5.0);
+}",
+        TransitionType.PushLeft => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    return uv.x + p < 1.0 ? getFrom(uv + float2(p, 0.0), res) : getTo(uv + float2(p - 1.0, 0.0), res);
+}",
+        TransitionType.PushRight => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    return uv.x - p >= 0.0 ? getFrom(uv - float2(p, 0.0), res) : getTo(uv + float2(1.0 - p, 0.0), res);
+}",
+        TransitionType.PushDown or TransitionType.SlideDown or TransitionType.DropCut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    return uv.y < p ? getTo(uv + float2(0.0, 1.0 - p), res) : getFrom(uv - float2(0.0, p), res);
+}",
+        TransitionType.SlideUp or TransitionType.RiseCut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    return uv.y > 1.0 - p ? getTo(uv - float2(0.0, 1.0 - p), res) : getFrom(uv, res);
+}",
+        TransitionType.PullIn or TransitionType.CrashZoom => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float s = p < 0.5 ? (1.0 - p * 1.1) : (1.7 - (p - 0.5) * 1.4);
+    float2 zuv = (uv - 0.5) * max(0.18, s) + 0.5;
+    return p < 0.5 ? getFrom(zuv, res) : getTo(zuv, res);
+}",
+        TransitionType.PullOut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float s = p < 0.5 ? (1.0 + p * 1.2) : (0.45 + (p - 0.5) * 1.1);
+    float2 zuv = (uv - 0.5) * s + 0.5;
+    return mix(getFrom(zuv, res), getTo(zuv, res), half(smoothstep(0.35, 0.65, p)));
+}",
+        TransitionType.SpinClockwise => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float ang = sin(p * 3.14159) * 2.4;
+    float ca = cos(ang); float sa = sin(ang);
+    float2 d = uv - 0.5;
+    float2 ruv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) + 0.5;
+    return mix(getFrom(ruv, res), getTo(ruv, res), half(smoothstep(0.3, 0.7, p)));
+}",
+        TransitionType.SpinCounterClockwise => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float ang = -sin(p * 3.14159) * 2.4;
+    float ca = cos(ang); float sa = sin(ang);
+    float2 d = uv - 0.5;
+    float2 ruv = float2(d.x * ca - d.y * sa, d.x * sa + d.y * ca) + 0.5;
+    return mix(getFrom(ruv, res), getTo(ruv, res), half(smoothstep(0.3, 0.7, p)));
+}",
+        TransitionType.ShakeCut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float amp = sin(p * 3.14159) * 0.06;
+    float2 sh = float2(sin(p * 42.0) * amp, cos(p * 37.0) * amp * 0.7);
+    return p < 0.5 ? getFrom(uv + sh, res) : getTo(uv - sh, res);
+}",
+        TransitionType.BarnDoors => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float m = step(abs(uv.x - 0.5), p * 0.5);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.ClockWipe => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 d = uv - 0.5;
+    float ang = fract((atan(d.y, d.x) + 1.5707963) / 6.2831853);
+    float m = smoothstep(ang - 0.02, ang + 0.02, p);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.VenetianBlinds => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float m = step(fract(uv.y * 10.0), p);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.Checkerboard => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 cell = floor(uv * float2(10.0, 6.0));
+    float parity = mod(cell.x + cell.y, 2.0);
+    float m = smoothstep(parity * 0.4, parity * 0.4 + 0.6, p);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.ZigZag => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float zig = abs(fract(uv.y * 8.0) - 0.5) * 0.18;
+    float m = smoothstep(uv.x + zig - 0.04, uv.x + zig + 0.04, p * 1.18);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.IrisBox => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 d = abs(uv - 0.5);
+    float m = 1.0 - smoothstep(p * 0.52 - 0.02, p * 0.52 + 0.02, max(d.x, d.y));
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.IrisDiamond => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 d = abs(uv - 0.5);
+    float m = 1.0 - smoothstep(p * 1.05 - 0.02, p * 1.05 + 0.02, d.x + d.y);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.IrisStar => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float2 d = (uv - 0.5) * float2(res.x / res.y, 1.0);
+    float r = length(d);
+    float star = 1.0 + 0.28 * cos(atan(d.y, d.x) * 5.0);
+    float m = 1.0 - smoothstep(p * 1.2 - 0.03, p * 1.2 + 0.03, r / star);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.SplitScreen => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    float shift = uv.y < 0.5 ? p : -p;
+    float nx = uv.x + shift;
+    return (nx >= 0.0 && nx <= 1.0) ? getFrom(float2(nx, uv.y), res) : getTo(uv, res);
+}",
+        TransitionType.PageTurn => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float diag = (1.0 - uv.x) * 0.7 + uv.y * 0.3;
+    float fold = p * 1.15;
+    if (diag < fold - 0.08) return getTo(uv, res);
+    if (diag < fold) {
+        float shade = 0.72 + 0.28 * (diag - (fold - 0.08)) / 0.08;
+        return half4(getFrom(float2(1.0 - uv.x, uv.y), res).rgb * half(shade), half(1.0));
+    }
+    return getFrom(uv, res);
+}",
+        TransitionType.RgbShiftCut => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float off = sin(p * 3.14159) * 0.045;
+    half4 a = half4(getFrom(uv + float2(off, 0.0), res).r, getFrom(uv, res).g, getFrom(uv - float2(off, 0.0), res).b, half(1.0));
+    half4 b = half4(getTo(uv - float2(off, 0.0), res).r, getTo(uv, res).g, getTo(uv + float2(off, 0.0), res).b, half(1.0));
+    return mix(a, b, half(p));
+}",
+        TransitionType.CubeSpin3D => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = smoothstep(0.0, 1.0, clamp(u_progress, 0.0, 1.0));
+    float split = 1.0 - p;
+    if (uv.x < split) {
+        float u = uv.x / max(0.001, split);
+        float persp = 1.0 + (1.0 - u) * p * 0.25;
+        float v = (uv.y - 0.5) * persp + 0.5;
+        return half4(getFrom(float2(u, v), res).rgb * half(1.0 - p * 0.35), half(1.0));
+    }
+    float u2 = (uv.x - split) / max(0.001, p);
+    float persp2 = 1.0 + u2 * (1.0 - p) * 0.25;
+    float v2 = (uv.y - 0.5) * persp2 + 0.5;
+    return half4(getTo(float2(u2, v2), res).rgb * half(0.65 + p * 0.35), half(1.0));
+}",
+        TransitionType.Flip3D => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float scaleX = abs(cos(p * 3.14159));
+    float u = (uv.x - 0.5) / max(0.04, scaleX) + 0.5;
+    if (u < 0.0 || u > 1.0) return half4(0.04, 0.05, 0.08, 1.0);
+    return p < 0.5 ? getFrom(float2(u, uv.y), res) : getTo(float2(1.0 - u, uv.y), res);
+}",
+        TransitionType.Fold3D => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float split = 1.0 - p;
+    if (uv.x < split) return getFrom(float2(uv.x / max(0.001, split), uv.y), res);
+    return getTo(float2((uv.x - split) / max(0.001, p), uv.y), res);
+}",
+        TransitionType.InkBleed => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float n = noise2(uv * 7.0) * 0.55 + noise2(uv * 16.0) * 0.30 + noise2(uv * 32.0) * 0.15;
+    float edge = smoothstep(n - 0.08, n + 0.08, p * 1.16 - 0.08);
+    return mix(getFrom(uv, res), getTo(uv, res), half(edge));
+}",
+        TransitionType.BrushStroke => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float streak = noise2(float2(uv.x * 3.0, uv.y * 28.0)) * 0.35;
+    float m = smoothstep(uv.x + streak - 0.06, uv.x + streak + 0.06, p * 1.35);
+    return mix(getFrom(uv, res), getTo(uv, res), half(m));
+}",
+        TransitionType.PaperTear => @"
+half4 main(float2 coord) {
+    float2 res = max(u_resolution, float2(1.0));
+    float2 uv = coord / res;
+    float p = clamp(u_progress, 0.0, 1.0);
+    float jag = (noise2(float2(uv.y * 26.0, 3.0)) - 0.5) * 0.08;
+    float cut = p * 1.12 + jag;
+    if (uv.x < cut - 0.018) return getTo(uv, res);
+    if (uv.x < cut) return half4(0.95, 0.94, 0.90, 1.0);
+    return getFrom(uv, res);
 }",
         _ => @"
 half4 main(float2 coord) {

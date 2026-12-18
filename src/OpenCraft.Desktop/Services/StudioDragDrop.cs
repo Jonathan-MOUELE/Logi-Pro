@@ -17,6 +17,7 @@ public enum StudioDragKind
     Lut,
     Effect,
     Motion,
+    Sticker,
     PhotoFilter,
     PhotoLayer
 }
@@ -148,7 +149,7 @@ public static class StudioDragDrop
 
             string label = GetDragLabel(src) ?? id;
             Bitmap? preview = GetDragPreview(src);
-            double dur = kind == StudioDragKind.TextPreset ? 3.5 : 5.0;
+            double dur = kind is StudioDragKind.TextPreset or StudioDragKind.Sticker ? 3.5 : 5.0;
 
             // Break any Button capture so releasing after drag never triggers Button.Command
             e.Pointer.Capture(null);
@@ -223,6 +224,7 @@ public static class StudioDragDrop
         StudioDragKind.Lut => "FILTRE LUT",
         StudioDragKind.Effect => "EFFET GPU",
         StudioDragKind.Motion => "ANIMATION",
+        StudioDragKind.Sticker => "STICKER",
         StudioDragKind.PhotoFilter => "FILTRE PHOTO",
         StudioDragKind.PhotoLayer => "CALQUE",
         _ => "ÉLÉMENT"

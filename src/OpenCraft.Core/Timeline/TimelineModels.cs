@@ -1,5 +1,6 @@
 using OpenCraft.Core.Color;
 using OpenCraft.Core.Effects;
+using OpenCraft.Core.Stickers;
 using OpenCraft.Core.Text;
 
 namespace OpenCraft.Core.Timeline;
@@ -49,10 +50,10 @@ public enum AspectRatioPreset
 public static class MediaFormats
 {
     public static readonly string[] VideoExtensions =
-        [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mts", ".m2ts", ".flv", ".ts", ".gif"];
+        [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mts", ".m2ts", ".flv", ".ts", ".gif", ".nraw", ".braw", ".r3d", ".mxf", ".crm"];
 
     public static readonly string[] ImageExtensions =
-        [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".ico"];
+        [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".ico", ".nef", ".nrw", ".dng", ".arw", ".cr3", ".cr2", ".rw2", ".orf", ".gpr"];
 
     public static readonly string[] AudioExtensions =
         [".wav", ".mp3", ".aac", ".flac", ".ogg", ".m4a"];
@@ -126,6 +127,8 @@ public sealed class MediaAsset
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public string Name { get; set; } = "Media";
     public string? FilePath { get; set; }
+    public string? ProxyFilePath { get; set; }
+    public string? CameraProfileId { get; set; }
     public MediaKind Kind { get; set; } = MediaKind.ProceduralVideo;
     public int Width { get; set; } = 1920;
     public int Height { get; set; } = 1080;
@@ -140,6 +143,8 @@ public sealed class MediaAsset
         Id = Id,
         Name = Name,
         FilePath = FilePath,
+        ProxyFilePath = ProxyFilePath,
+        CameraProfileId = CameraProfileId,
         Kind = Kind,
         Width = Width,
         Height = Height,
@@ -224,6 +229,7 @@ public sealed class TimelineClip
     public MotionPreset MotionPreset { get; set; } = MotionPreset.None;
     public float MotionIntensity { get; set; } = 1.0f;
     public TextStyleSettings? TextStyle { get; set; }
+    public StickerSettings? Sticker { get; set; }
     public ColorGradeSettings ColorGrade { get; set; } = new();
     public List<EffectNode> Effects { get; set; } = [];
     public ClipTransition TransitionIn { get; set; } = new();
@@ -287,6 +293,7 @@ public sealed class TimelineClip
         MotionPreset = MotionPreset,
         MotionIntensity = MotionIntensity,
         TextStyle = TextStyle?.Clone(),
+        Sticker = Sticker?.Clone(),
         ColorGrade = ColorGrade.Clone(),
         Effects = Effects.Select(e => e.Clone()).ToList(),
         TransitionIn = TransitionIn.Clone(),

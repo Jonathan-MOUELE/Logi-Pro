@@ -153,7 +153,7 @@ internal sealed class InstallerForm : Form
             Size = new Size(55, 22),
             TextAlign = ContentAlignment.TopRight,
             Font = new Font("Consolas", 9.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 209, 224)
+            ForeColor = Color.FromArgb(255, 72, 96)
         };
         Controls.Add(_lblPercent);
 
@@ -181,8 +181,8 @@ internal sealed class InstallerForm : Form
             Location = new Point(548, 444),
             Size = new Size(202, 36),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(0, 209, 224),
-            ForeColor = Color.FromArgb(7, 10, 15),
+            BackColor = Color.FromArgb(255, 45, 70),
+            ForeColor = Color.FromArgb(255, 255, 255),
             Font = new Font("Segoe UI Semibold", 10f, FontStyle.Bold),
             Cursor = Cursors.Hand
         };
@@ -304,7 +304,7 @@ internal sealed class InstallerForm : Form
         }
 
         using (var glow = new LinearGradientBrush(new Point(0, 0), new Point(238, 120),
-            Color.FromArgb(34, 0, 209, 224), Color.FromArgb(0, 124, 92, 255)))
+            Color.FromArgb(46, 255, 45, 70), Color.FromArgb(0, 124, 58, 237)))
         {
             g.FillRectangle(glow, 0, 0, 238, 130);
         }
@@ -318,7 +318,7 @@ internal sealed class InstallerForm : Form
         using var titleFont = new Font("Segoe UI Semibold", 13.5f, FontStyle.Bold);
         using var subFont = new Font("Segoe UI", 8.5f);
         using var whiteBr = new SolidBrush(Color.FromArgb(248, 250, 252));
-        using var cyanBr = new SolidBrush(Color.FromArgb(0, 209, 224));
+        using var cyanBr = new SolidBrush(Color.FromArgb(255, 72, 96));
         using var mutedBr = new SolidBrush(Color.FromArgb(128, 142, 168));
 
         g.DrawString("OpenCraft", titleFont, whiteBr, 24, 96);
@@ -335,8 +335,8 @@ internal sealed class InstallerForm : Form
             bool done = i < _activeStep || _finished;
             bool active = i == _activeStep && !_finished;
 
-            Color dotCol = done ? Color.FromArgb(16, 185, 129)
-                : active ? Color.FromArgb(0, 209, 224)
+            Color dotCol = done ? Color.FromArgb(16, 232, 138)
+                : active ? Color.FromArgb(255, 45, 70)
                 : Color.FromArgb(46, 54, 74);
 
             using var dotBr = new SolidBrush(dotCol);
@@ -353,10 +353,10 @@ internal sealed class InstallerForm : Form
 
         // Bottom capabilities badges
         using var capFont = new Font("Segoe UI", 8.2f);
-        g.DrawString("INCLUS DANS LA SUITE", new Font("Segoe UI Semibold", 7.6f, FontStyle.Bold), mutedBr, 24, 386);
-        g.DrawString("• Montage 4K & 65 Transitions", capFont, mutedBr, 24, 408);
-        g.DrawString("• Étalonnage DaVinci & 12 LUTs", capFont, mutedBr, 24, 428);
-        g.DrawString("• Photo, 23 Effets GPU & Sync Pro", capFont, mutedBr, 24, 448);
+        g.DrawString("INCLUS DANS LA SUITE V8", new Font("Segoe UI Semibold", 7.6f, FontStyle.Bold), mutedBr, 24, 386);
+        g.DrawString("• 106 Transitions & 61 Effets GPU", capFont, mutedBr, 24, 408);
+        g.DrawString("• 98 Polices, 32 LUTs & IA Couleur", capFont, mutedBr, 24, 428);
+        g.DrawString("• Caméras Pro, Thèmes RGB & Android", capFont, mutedBr, 24, 448);
     }
 
     private async void OnPrimaryButtonClickAsync(object? sender, EventArgs e)
@@ -470,7 +470,7 @@ internal sealed class InstallerForm : Form
             {
                 float fillW = Math.Max(Height, Width * (_value / 100f));
                 using var grad = new LinearGradientBrush(new PointF(0, 0), new PointF(Width, 0),
-                    Color.FromArgb(0, 209, 224), Color.FromArgb(124, 92, 255));
+                    Color.FromArgb(255, 45, 70), Color.FromArgb(124, 58, 237));
                 FillRound(g, grad, new RectangleF(0, 0, fillW, Height), Height / 2f);
             }
         }

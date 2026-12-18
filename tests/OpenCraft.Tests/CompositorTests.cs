@@ -125,7 +125,7 @@ public class CompositorTests
         }
 
         var compositor = new SkiaFrameCompositor();
-        Assert.Equal(12, BuiltInLuts.Catalog.Count);
+        Assert.Equal(32, BuiltInLuts.Catalog.Count);
         foreach (var lut in BuiltInLuts.Catalog)
         {
             Assert.True(ThumbnailPreviewGenerator.RenderLutThumbnailPng(lut.Id, compositor).Length > 1000);

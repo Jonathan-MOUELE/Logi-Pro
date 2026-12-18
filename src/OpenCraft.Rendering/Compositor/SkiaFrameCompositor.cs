@@ -2,10 +2,12 @@ using OpenCraft.Core;
 using OpenCraft.Core.Color;
 using OpenCraft.Core.Effects;
 using OpenCraft.Core.Photo;
+using OpenCraft.Core.Stickers;
 using OpenCraft.Core.Text;
 using OpenCraft.Core.Timeline;
 using OpenCraft.Rendering.Media;
 using OpenCraft.Rendering.Shaders;
+using OpenCraft.Rendering.Stickers;
 using OpenCraft.Rendering.Text;
 using SkiaSharp;
 
@@ -82,6 +84,20 @@ public sealed class SkiaFrameCompositor
                         canvas.Clear(SKColors.Black);
                         canvas.DrawImage(graded, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear));
                     }
+                    continue;
+                }
+
+                if (clip.Sticker != null)
+                {
+                    double localT = Math.Max(0, timeSeconds - clip.StartSeconds);
+                    StickerOverlayRenderer.DrawSticker(
+                        canvas, clip.Sticker, w, h, localT,
+                        clip.GetEvaluatedTransformParam("positionX", localT, clip.Transform.PositionX) * (w / (float)Math.Max(1, project.Timeline.Width)),
+                        clip.GetEvaluatedTransformParam("positionY", localT, clip.Transform.PositionY) * (h / (float)Math.Max(1, project.Timeline.Height)),
+                        clip.GetEvaluatedTransformParam("scaleX", localT, clip.Transform.ScaleX),
+                        clip.GetEvaluatedTransformParam("scaleY", localT, clip.Transform.ScaleY),
+                        clip.GetEvaluatedTransformParam("rotationDeg", localT, clip.Transform.RotationDeg),
+                        clip.GetEvaluatedTransformParam("opacity", localT, clip.Transform.Opacity));
                     continue;
                 }
 
@@ -346,6 +362,12 @@ public sealed class SkiaFrameCompositor
             return surface.Snapshot();
         }
 
+        if (ExtendedEffectShaders.Handles(fx.Type))
+        {
+            var extRes = ExtendedEffectShaders.TryApplyEffect(input, fx, timeSeconds);
+            if (extRes != null) return extRes;
+        }
+
         string shaderKey = fx.Type switch
         {
             EffectType.ChromaticAberration => SkslShaders.ChromaticAberrationKey,
@@ -565,41 +587,104 @@ public sealed class SkiaFrameCompositor
         float rot = clip.GetEvaluatedTransformParam("rotationDeg", localTime, clip.Transform.RotationDeg);
         float opacity = Math.Clamp(clip.GetEvaluatedTransformParam("opacity", localTime, clip.Transform.Opacity), 0f, 1f);
 
-        // Apply CapCut-style MotionPreset
+        // Apply 41 CapCut / DaVinci MotionPresets (In / Out / Loop / Combo)
         float progress = clip.DurationSeconds > 0.01 ? (float)Math.Clamp(localTime / clip.DurationSeconds, 0, 1) : 0f;
+        float pIn = Math.Clamp((float)localTime / 0.55f, 0f, 1f);
+        float pOut = Math.Clamp((float)(clip.DurationSeconds - localTime) / 0.55f, 0f, 1f);
+        float easeIn = 1f - MathF.Pow(1f - pIn, 3f);
         float inten = Math.Clamp(clip.MotionIntensity, 0f, 2f);
+        float t = (float)localTime;
+
         switch (clip.MotionPreset)
         {
             case MotionPreset.KenBurnsZoomIn:
-                float zi = 1f + 0.14f * inten * progress;
-                scaleX *= zi; scaleY *= zi;
-                break;
+                scaleX *= 1f + 0.14f * inten * progress; scaleY *= 1f + 0.14f * inten * progress; break;
             case MotionPreset.KenBurnsZoomOut:
-                float zo = 1f + 0.14f * inten * (1f - progress);
-                scaleX *= zo; scaleY *= zo;
-                break;
+                scaleX *= 1f + 0.14f * inten * (1f - progress); scaleY *= 1f + 0.14f * inten * (1f - progress); break;
+            case MotionPreset.MiniZoom:
+                scaleX *= 1f + 0.06f * inten * progress; scaleY *= 1f + 0.06f * inten * progress; break;
             case MotionPreset.PanLeft:
-                posX -= w * 0.08f * inten * (progress - 0.5f);
-                scaleX *= 1.12f; scaleY *= 1.12f;
-                break;
+                posX -= w * 0.08f * inten * (progress - 0.5f); scaleX *= 1.12f; scaleY *= 1.12f; break;
             case MotionPreset.PanRight:
-                posX += w * 0.08f * inten * (progress - 0.5f);
-                scaleX *= 1.12f; scaleY *= 1.12f;
-                break;
+                posX += w * 0.08f * inten * (progress - 0.5f); scaleX *= 1.12f; scaleY *= 1.12f; break;
             case MotionPreset.FadeInOut:
-                float fade = Math.Min(Math.Clamp((float)localTime / 0.5f, 0f, 1f), Math.Clamp((float)(clip.DurationSeconds - localTime) / 0.5f, 0f, 1f));
-                opacity *= fade;
-                break;
+                opacity *= Math.Min(pIn, pOut); break;
+            case MotionPreset.PopUp:
+                float pu = 0.55f + 0.45f * easeIn; scaleX *= pu; scaleY *= pu; opacity *= pIn; break;
+            case MotionPreset.PopDown:
+                float pd = 1.35f - 0.35f * easeIn; scaleX *= pd; scaleY *= pd; opacity *= pIn; break;
+            case MotionPreset.SlideInLeft:
+                posX -= (1f - easeIn) * w * 0.25f * inten; opacity *= pIn; break;
+            case MotionPreset.SlideInRight:
+                posX += (1f - easeIn) * w * 0.25f * inten; opacity *= pIn; break;
+            case MotionPreset.SlideInUp:
+                posY += (1f - easeIn) * h * 0.22f * inten; opacity *= pIn; break;
+            case MotionPreset.SlideInDown:
+                posY -= (1f - easeIn) * h * 0.22f * inten; opacity *= pIn; break;
+            case MotionPreset.SpinIn:
+                rot += (1f - easeIn) * 180f * inten; scaleX *= 0.5f + 0.5f * easeIn; scaleY *= 0.5f + 0.5f * easeIn; break;
+            case MotionPreset.SpinOut:
+                rot += (1f - pOut) * 180f * inten; opacity *= pOut; break;
+            case MotionPreset.FlipHorizontal:
+                scaleX *= MathF.Max(0.06f, easeIn); break;
+            case MotionPreset.FlipVertical:
+                scaleY *= MathF.Max(0.06f, easeIn); break;
+            case MotionPreset.SwingTop:
+                rot += (1f - easeIn) * 28f * inten * MathF.Cos(pIn * MathF.PI * 2.5f); break;
+            case MotionPreset.SwingBottom:
+                rot -= (1f - easeIn) * 28f * inten * MathF.Cos(pIn * MathF.PI * 2.5f); break;
+            case MotionPreset.DropIn:
+                posY -= (1f - easeIn) * h * 0.35f * inten; break;
+            case MotionPreset.BounceIn:
+                float bScale = 1f + MathF.Sin(pIn * MathF.PI * 3f) * (1f - pIn) * 0.28f * inten;
+                scaleX *= bScale; scaleY *= bScale; break;
+            case MotionPreset.ElasticIn:
+                float el = 1f - MathF.Cos(pIn * MathF.PI * 3.5f) * MathF.Exp(-pIn * 4.5f) * 0.35f * inten;
+                scaleX *= el; scaleY *= el; break;
+            case MotionPreset.FoldIn:
+                scaleY *= MathF.Max(0.08f, easeIn); opacity *= pIn; break;
+            case MotionPreset.ExpandIn:
+                scaleX *= MathF.Max(0.08f, easeIn); opacity *= pIn; break;
+            case MotionPreset.RollIn:
+                posX -= (1f - easeIn) * w * 0.3f; rot -= (1f - easeIn) * 120f; break;
             case MotionPreset.HandheldShake:
-                posX += MathF.Sin((float)localTime * 7.3f) * 8f * inten;
-                posY += MathF.Cos((float)localTime * 5.9f) * 6f * inten;
-                rot += MathF.Sin((float)localTime * 4.1f) * 0.8f * inten;
-                scaleX *= 1.05f; scaleY *= 1.05f;
-                break;
+                posX += MathF.Sin(t * 7.3f) * 8f * inten; posY += MathF.Cos(t * 5.9f) * 6f * inten;
+                rot += MathF.Sin(t * 4.1f) * 0.8f * inten; scaleX *= 1.05f; scaleY *= 1.05f; break;
+            case MotionPreset.Earthquake:
+                posX += MathF.Sin(t * 38f) * 18f * inten; posY += MathF.Cos(t * 31f) * 14f * inten;
+                rot += MathF.Sin(t * 27f) * 2.4f * inten; scaleX *= 1.09f; scaleY *= 1.09f; break;
             case MotionPreset.PulseBeat:
-                float pulse = 1f + 0.045f * inten * MathF.Abs(MathF.Sin((float)localTime * MathF.PI * 2f));
-                scaleX *= pulse; scaleY *= pulse;
-                break;
+                float pulse = 1f + 0.05f * inten * MathF.Abs(MathF.Sin(t * MathF.PI * 2f));
+                scaleX *= pulse; scaleY *= pulse; break;
+            case MotionPreset.Heartbeat:
+                float hb = 1f + 0.09f * inten * MathF.Pow(MathF.Max(0f, MathF.Sin(t * MathF.PI * 2.2f)), 4f);
+                scaleX *= hb; scaleY *= hb; break;
+            case MotionPreset.Wiggle:
+                rot += MathF.Sin(t * 9f) * 5.5f * inten; break;
+            case MotionPreset.FloatSmooth:
+                posY += MathF.Sin(t * 2.4f) * h * 0.025f * inten; break;
+            case MotionPreset.Levitate:
+                posY += MathF.Sin(t * 3.2f) * h * 0.035f * inten; posX += MathF.Cos(t * 1.9f) * w * 0.012f * inten; break;
+            case MotionPreset.Pendulum:
+                rot += MathF.Sin(t * 3.0f) * 12f * inten; break;
+            case MotionPreset.SwingLoop:
+                rot += MathF.Sin(t * 4.5f) * 8f * inten; posX += MathF.Sin(t * 4.5f) * 18f * inten; break;
+            case MotionPreset.SpinLoop:
+                rot += t * 72f * inten; break;
+            case MotionPreset.WaveMotion:
+                posX += MathF.Sin(t * 3.6f) * 22f * inten; posY += MathF.Cos(t * 3.6f) * 12f * inten; break;
+            case MotionPreset.JellySquash:
+                scaleX *= 1f + MathF.Sin(t * 7f) * 0.07f * inten; scaleY *= 1f - MathF.Sin(t * 7f) * 0.07f * inten; break;
+            case MotionPreset.BounceLoop:
+                posY -= MathF.Abs(MathF.Sin(t * 4.2f)) * h * 0.045f * inten; break;
+            case MotionPreset.BlinkPulse:
+                opacity *= 0.45f + 0.55f * (0.5f + 0.5f * MathF.Sin(t * 8f)); break;
+            case MotionPreset.FlashPop:
+                opacity *= (MathF.Sin(t * 14f) > -0.6f) ? 1f : 0.3f; break;
+            case MotionPreset.JitterMicro:
+                posX += MathF.Sin(t * 53f) * 4f * inten; posY += MathF.Cos(t * 47f) * 4f * inten; break;
+            case MotionPreset.RockSway:
+                rot += MathF.Sin(t * 2.6f) * 6f * inten; scaleX *= 1.04f; scaleY *= 1.04f; break;
         }
 
         using var paint = new SKPaint
@@ -767,7 +852,10 @@ public sealed class SkiaFrameCompositor
 
         if (asset.Kind == MediaKind.Video && !string.IsNullOrWhiteSpace(asset.FilePath))
         {
-            var decoded = FfmpegBridge.DecodeVideoFrame(asset.FilePath, sourceTime, targetW, targetH);
+            string decodePath = (!string.IsNullOrWhiteSpace(asset.ProxyFilePath) && targetW <= 1920 && File.Exists(asset.ProxyFilePath))
+                ? asset.ProxyFilePath
+                : asset.FilePath;
+            var decoded = FfmpegBridge.DecodeVideoFrame(decodePath, sourceTime, targetW, targetH);
             if (decoded != null) return decoded;
             return ProceduralMediaGenerator.RenderProceduralFrame(ProceduralMediaGenerator.SmpteBarsPreset, targetW, targetH, sourceTime);
         }

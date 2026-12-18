@@ -49,6 +49,10 @@ public partial class EditWorkspaceView : UserControl
         {
             if (DataContext is StudioViewModel vm) vm.HandleClipContextAction(ev.ClipId, ev.Action);
         };
+        TimelineControl.TrackActionRequested += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.HandleTrackAction(ev.TrackId, ev.Action);
+        };
 
         ViewportControl.TransformChanged += (_, ev) =>
         {
@@ -81,7 +85,7 @@ public partial class EditWorkspaceView : UserControl
             AllowMultiple = true,
             FileTypeFilter =
             [
-                new FilePickerFileType("Tous les médias") { Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.wmv", "*.gif", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.tiff", "*.heic", "*.wav", "*.mp3", "*.aac", "*.flac", "*.ogg", "*.m4a"] }
+                new FilePickerFileType("Tous les médias (incl. RAW Pro)") { Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.wmv", "*.gif", "*.nraw", "*.braw", "*.mxf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.tiff", "*.heic", "*.nef", "*.nrw", "*.dng", "*.arw", "*.cr3", "*.wav", "*.mp3", "*.aac", "*.flac", "*.ogg", "*.m4a"] }
             ]
         });
         foreach (var f in files)

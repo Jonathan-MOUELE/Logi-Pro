@@ -1,4 +1,5 @@
 using OpenCraft.Core.Effects;
+using OpenCraft.Core.Stickers;
 using OpenCraft.Core.Text;
 using OpenCraft.Core.Timeline;
 using OpenCraft.Engine.Commands;
@@ -12,16 +13,86 @@ internal static class TimelineHandlers
         registry.Register(
             "timeline.add_track",
             "timeline",
-            "Ajoute une piste Vidéo, Audio ou Ajustement à la timeline.",
-            """{"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["Video","Audio","Adjustment"]}}}""",
+            "Ajoute une piste Vidéo, Texte, Audio ou Ajustement à la timeline.",
+            """{"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["Video","Text","Audio","Adjustment"]}}}""",
             mutatesState: true,
             (session, args) =>
             {
                 var kind = Enum.TryParse<TrackKind>(args.GetString("kind"), true, out var k) ? k : TrackKind.Video;
-                string name = args.GetString("name") ?? $"{kind.ToString()[0]}{session.Project.Timeline.Tracks.Count + 1}";
+                int sameKindCount = session.Project.Timeline.Tracks.Count(t => t.Kind == kind) + 1;
+                string defaultName = kind switch
+                {
+                    TrackKind.Text => $"T{sameKindCount} Titres",
+                    TrackKind.Audio => $"A{sameKindCount} Audio",
+                    TrackKind.Adjustment => $"ADJ{sameKindCount} Réglage",
+                    _ => $"V{sameKindCount} Vidéo"
+                };
+                string name = args.GetString("name") ?? defaultName;
                 var track = new TimelineTrack { Name = name, Kind = kind };
                 session.Project.Timeline.Tracks.Add(track);
-                return CommandResult.Ok($"Piste '{name}' ajoutée.", new { track.Id, track.Name, track.Kind });
+                return CommandResult.Ok($"Piste '{name}' ajoutée ({session.Project.Timeline.Tracks.Count} pistes).", new { track.Id, track.Name, track.Kind });
+            });
+
+        registry.Register(
+            "timeline.delete_track",
+            "timeline",
+            "Supprime une piste de la timeline par identifiant.",
+            """{"type":"object","required":["trackId"],"properties":{"trackId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                if (session.Project.Timeline.Tracks.Count <= 1)
+                    return CommandResult.Fail("Impossible de supprimer la dernière piste.");
+                string? trackId = args.GetString("trackId");
+                var track = session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == trackId);
+                if (track == null) return CommandResult.Fail("Piste introuvable.");
+                session.Project.Timeline.Tracks.Remove(track);
+                if (track.Clips.Any(c => c.Id == session.Project.Timeline.SelectedClipId))
+                    session.Project.Timeline.SelectedClipId = null;
+                return CommandResult.Ok($"Piste '{track.Name}' supprimée.");
+            });
+
+        registry.Register(
+            "timeline.add_sticker",
+            "timeline",
+            "Ajoute un sticker ou overlay vectoriel animé sur la timeline.",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string"},"trackId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"},"label":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                if (!Enum.TryParse<StickerKind>(args.GetString("kind"), true, out var kind))
+                    kind = StickerKind.SubscribeButton;
+                var item = StickerCatalog.Items.FirstOrDefault(i => i.Kind == kind) ?? StickerCatalog.Items[0];
+                var settings = StickerCatalog.CreateDefault(kind);
+                string? customLabel = args.GetString("label");
+                if (!string.IsNullOrWhiteSpace(customLabel)) settings.Label = customLabel;
+
+                string? trackId = args.GetString("trackId");
+                var track = (!string.IsNullOrWhiteSpace(trackId)
+                    ? session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == trackId)
+                    : null)
+                    ?? session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Text)
+                    ?? session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Video);
+                if (track == null)
+                {
+                    track = new TimelineTrack { Name = "T1 Titres", Kind = TrackKind.Text };
+                    session.Project.Timeline.Tracks.Insert(0, track);
+                }
+
+                double start = args.GetDouble("startSeconds") ?? session.Project.Timeline.PlayheadSeconds;
+                double dur = Math.Max(0.5, args.GetDouble("durationSeconds") ?? 3.5);
+                var clip = new TimelineClip
+                {
+                    Name = $"Sticker : {item.DisplayName}",
+                    TrackId = track.Id,
+                    StartSeconds = Math.Max(0, start),
+                    DurationSeconds = dur,
+                    ColorHex = "#E11D48",
+                    Sticker = settings
+                };
+                track.Clips.Add(clip);
+                session.Project.Timeline.SelectedClipId = clip.Id;
+                return CommandResult.Ok($"Sticker '{item.DisplayName}' placé à {start:F2}s.", new { clip.Id, kind = kind.ToString() });
             });
 
         registry.Register(

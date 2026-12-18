@@ -55,8 +55,12 @@ public sealed class TimelineCanvasControl : Control
     private readonly ConcurrentDictionary<string, SKImage?> _filmstripCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _filmstripPending = new(StringComparer.OrdinalIgnoreCase);
 
-    private enum DragKind { None, Scrub, MoveClip, TrimLeft, TrimRight }
+    private int _lastTrackCount;
+
+    private enum DragKind { None, Scrub, MoveClip, TrimLeft, TrimRight, VScroll }
     private DragKind _dragKind = DragKind.None;
+    private double _vScrollDragStartY;
+    private float _vScrollDragStartOffset;
     private string? _dragClipId;
     private string? _previewTargetTrackId;
     private double _dragStartX;
@@ -115,6 +119,7 @@ public sealed class TimelineCanvasControl : Control
     public event EventHandler<TimelineAssetDropEventArgs>? AssetDropped;
     public event EventHandler<TimelineExternalDropEventArgs>? ExternalFilesDropped;
     public event EventHandler<(string ClipId, string Action)>? ClipContextActionRequested;
+    public event EventHandler<(string? TrackId, string Action)>? TrackActionRequested;
 
     static TimelineCanvasControl()
     {
@@ -128,14 +133,41 @@ public sealed class TimelineCanvasControl : Control
         AddHandler(DragDrop.DragOverEvent, OnNativeDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnNativeDragLeave);
         AddHandler(DragDrop.DropEvent, OnNativeDrop);
+        StudioThemeService.ThemeChanged += (_, _) => Dispatcher.UIThread.Post(InvalidateVisual);
     }
 
     public void UpdateTimeline(TimelineModel timeline, IReadOnlyList<MediaAsset> mediaBin)
     {
+        bool addedTrack = _lastTrackCount > 0 && timeline.Tracks.Count > _lastTrackCount;
         _timeline = timeline;
         _mediaBin = [.. mediaBin];
+        _lastTrackCount = timeline.Tracks.Count;
+
+        if (addedTrack)
+            ScrollToBottom();
+        else
+            ClampVerticalScroll();
+
         EnsureFilmstripThumbnails();
         InvalidateVisual();
+    }
+
+    public void ScrollToBottom()
+    {
+        if (_timeline == null) return;
+        float contentH = _timeline.Tracks.Count * (TrackHeight + TrackGap);
+        float viewH = Math.Max(1f, (float)Bounds.Height - RulerHeight);
+        _verticalScrollPx = Math.Max(0f, contentH - viewH + 14f);
+        InvalidateVisual();
+    }
+
+    private void ClampVerticalScroll()
+    {
+        if (_timeline == null) { _verticalScrollPx = 0f; return; }
+        float contentH = _timeline.Tracks.Count * (TrackHeight + TrackGap);
+        float viewH = Math.Max(1f, (float)Bounds.Height - RulerHeight);
+        float maxScroll = Math.Max(0f, contentH - viewH + 14f);
+        _verticalScrollPx = Math.Clamp(_verticalScrollPx, 0f, maxScroll);
     }
 
     private void EnsureFilmstripThumbnails()
@@ -253,7 +285,7 @@ public sealed class TimelineCanvasControl : Control
         var (_, hitClip, edge) = HitTestClip(localPos);
 
         bool targetsClip = payload.Kind is StudioDragKind.Transition or StudioDragKind.Lut or StudioDragKind.Effect or StudioDragKind.Motion;
-        if (payload.Kind == StudioDragKind.TextPreset)
+        if (payload.Kind is StudioDragKind.TextPreset or StudioDragKind.Sticker)
             trackIdx = FindTrackIndexByKind(TrackKind.Text, trackIdx);
         else if (payload.Kind == StudioDragKind.Media)
         {
@@ -349,7 +381,7 @@ public sealed class TimelineCanvasControl : Control
     private int FindDefaultTrackIndex(StudioDragKind kind)
     {
         if (_timeline == null || _timeline.Tracks.Count == 0) return 0;
-        var wanted = kind == StudioDragKind.TextPreset ? TrackKind.Text : TrackKind.Video;
+        var wanted = kind is StudioDragKind.TextPreset or StudioDragKind.Sticker ? TrackKind.Text : TrackKind.Video;
         return FindTrackIndexByKind(wanted, 0);
     }
 
@@ -411,6 +443,14 @@ public sealed class TimelineCanvasControl : Control
 
         if (props.IsRightButtonPressed)
         {
+            if (pos.X < HeaderWidth && pos.Y > RulerHeight)
+            {
+                int ti = (int)((pos.Y - RulerHeight + _verticalScrollPx) / (TrackHeight + TrackGap));
+                var hitTr = ti >= 0 && ti < _timeline.Tracks.Count ? _timeline.Tracks[ti] : null;
+                ShowTrackContextMenu(hitTr);
+                e.Handled = true;
+                return;
+            }
             var (_, hitClip, _) = HitTestClip(pos);
             if (hitClip != null)
             {
@@ -418,6 +458,18 @@ public sealed class TimelineCanvasControl : Control
                 ShowClipContextMenu(hitClip);
                 e.Handled = true;
             }
+            return;
+        }
+
+        // Interactive vertical scrollbar drag on right edge
+        float contentH = _timeline.Tracks.Count * (TrackHeight + TrackGap);
+        float viewH = Math.Max(1f, (float)Bounds.Height - RulerHeight);
+        if (contentH > viewH + 2f && pos.X >= Bounds.Width - 14 && pos.Y > RulerHeight)
+        {
+            _dragKind = DragKind.VScroll;
+            _vScrollDragStartY = pos.Y;
+            _vScrollDragStartOffset = _verticalScrollPx;
+            e.Pointer.Capture(this);
             return;
         }
 
@@ -514,6 +566,27 @@ public sealed class TimelineCanvasControl : Control
         menu.Open(this);
     }
 
+    private void ShowTrackContextMenu(TimelineTrack? track)
+    {
+        var menu = new ContextMenu();
+        MenuItem MakeItem(string header, string action)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => TrackActionRequested?.Invoke(this, (track?.Id, action));
+            return mi;
+        }
+        menu.Items.Add(MakeItem("+ Ajouter une piste Vidéo", "add_video"));
+        menu.Items.Add(MakeItem("+ Ajouter une piste Texte / Sticker", "add_text"));
+        menu.Items.Add(MakeItem("+ Ajouter une piste Audio", "add_audio"));
+        menu.Items.Add(MakeItem("+ Ajouter une piste Réglage", "add_adjustment"));
+        if (track != null && _timeline != null && _timeline.Tracks.Count > 1)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MakeItem($"Supprimer la piste « {track.Name} »", "delete_track"));
+        }
+        menu.Open(this);
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -532,6 +605,17 @@ public sealed class TimelineCanvasControl : Control
         if (_dragKind == DragKind.Scrub)
         {
             PlayheadScrubbed?.Invoke(this, XToSeconds(pos.X));
+            return;
+        }
+
+        if (_dragKind == DragKind.VScroll)
+        {
+            float contentH = _timeline.Tracks.Count * (TrackHeight + TrackGap);
+            float viewH = Math.Max(1f, (float)Bounds.Height - RulerHeight);
+            float maxScroll = Math.Max(0f, contentH - viewH + 14f);
+            float ratio = contentH / viewH;
+            _verticalScrollPx = Math.Clamp(_vScrollDragStartOffset + (float)(pos.Y - _vScrollDragStartY) * ratio, 0f, maxScroll);
+            InvalidateVisual();
             return;
         }
 
@@ -894,22 +978,39 @@ public sealed class TimelineCanvasControl : Control
                     canvas.DrawLine((float)rp.X, RulerHeight, (float)rp.X, h, razorPaint);
                 }
 
-                // DaVinci/CapCut Playhead with luminous needle
-                float playX = HeaderWidth + (float)((timeline.PlayheadSeconds - scrollOffsetSec) * pixelsPerSecond);
-                if (playX >= HeaderWidth && playX <= w)
-                {
-                    using var phPaint = new SKPaint { Color = new SKColor(244, 63, 94), StrokeWidth = 1.8f };
-                    using var capPaint = new SKPaint { Color = new SKColor(244, 63, 94), IsAntialias = true };
-                    canvas.DrawLine(playX, 10, playX, h, phPaint);
-                    using var capPath = new SKPath();
-                    capPath.MoveTo(playX - 6, 0);
-                    capPath.LineTo(playX + 6, 0);
-                    capPath.LineTo(playX + 6, 9);
-                    capPath.LineTo(playX, 15);
-                    capPath.LineTo(playX - 6, 9);
-                    capPath.Close();
-                    canvas.DrawPath(capPath, capPaint);
-                }
+                    // Vertical scrollbar indicator when tracks exceed viewport height
+                    float totalTracksH = timeline.Tracks.Count * (TrackHeight + TrackGap);
+                    float visibleTrackH = Math.Max(1f, h - RulerHeight);
+                    if (totalTracksH > visibleTrackH + 2f)
+                    {
+                        float sbX = w - 9f;
+                        using var sbTrack = new SKPaint { Color = new SKColor(22, 26, 38, 190) };
+                        canvas.DrawRoundRect(SKRect.Create(sbX, RulerHeight + 3, 6f, visibleTrackH - 6), 3, 3, sbTrack);
+                        float thumbH = Math.Max(22f, (visibleTrackH / totalTracksH) * (visibleTrackH - 6));
+                        float maxScr = Math.Max(1f, totalTracksH - visibleTrackH + 14f);
+                        float thumbY = RulerHeight + 3 + Math.Clamp(verticalScrollPx / maxScr, 0f, 1f) * (visibleTrackH - 6 - thumbH);
+                        var accent = StudioThemeService.CurrentSkAccent;
+                        using var sbThumb = new SKPaint { Color = accent.WithAlpha(215), IsAntialias = true };
+                        canvas.DrawRoundRect(SKRect.Create(sbX, thumbY, 6f, thumbH), 3, 3, sbThumb);
+                    }
+
+                    // DaVinci/CapCut Playhead with luminous needle
+                    float playX = HeaderWidth + (float)((timeline.PlayheadSeconds - scrollOffsetSec) * pixelsPerSecond);
+                    if (playX >= HeaderWidth && playX <= w)
+                    {
+                        var phCol = StudioThemeService.CurrentSkAccent;
+                        using var phPaint = new SKPaint { Color = phCol, StrokeWidth = 1.9f };
+                        using var capPaint = new SKPaint { Color = phCol, IsAntialias = true };
+                        canvas.DrawLine(playX, 10, playX, h, phPaint);
+                        using var capPath = new SKPath();
+                        capPath.MoveTo(playX - 6, 0);
+                        capPath.LineTo(playX + 6, 0);
+                        capPath.LineTo(playX + 6, 9);
+                        capPath.LineTo(playX, 15);
+                        capPath.LineTo(playX - 6, 9);
+                        capPath.Close();
+                        canvas.DrawPath(capPath, capPaint);
+                    }
             }
 
             canvas.Restore();

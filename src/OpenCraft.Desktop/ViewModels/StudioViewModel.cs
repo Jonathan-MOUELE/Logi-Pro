@@ -53,7 +53,22 @@ public sealed class DraftProjectVm
     public string MetaLine => $"{Summary.Resolution} • {Summary.Fps:0}fps • {Summary.MediaCount} médias • {(Summary.SizeBytes / 1024.0 / 1024.0):0.0} Mo";
     public string ModifiedText => Summary.ModifiedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
     public bool InTrash => Summary.InTrash;
-    public DraftProjectVm(ProjectDraftSummary summary) => Summary = summary;
+    public Bitmap? Thumbnail { get; }
+    public bool HasThumbnail => Thumbnail != null;
+
+    public DraftProjectVm(ProjectDraftSummary summary)
+    {
+        Summary = summary;
+        if (!string.IsNullOrWhiteSpace(summary.ThumbnailPath) && File.Exists(summary.ThumbnailPath))
+        {
+            try
+            {
+                using var fs = File.OpenRead(summary.ThumbnailPath);
+                Thumbnail = Bitmap.DecodeToWidth(fs, 320);
+            }
+            catch { }
+        }
+    }
 }
 
 public enum PhotoToolMode
@@ -477,8 +492,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public IReadOnlyList<string> TransitionCategories { get; } =
         ["Toutes", "Tendances", "Basique", "Caméra", "Lumière", "Flou", "Glitch", "Formes", "Distorsion"];
 
-    public IReadOnlyList<string> TextCategories { get; } = ["Tous", "Titres", "Sous-titres", "Bandeaux", "Animés"];
-    public IReadOnlyList<string> EffectCategories { get; } = ["Tous", "Studio & Fond Vert", "Cinéma & Lumière", "Dynamique & Viral", "Optique & Retouche"];
+    public IReadOnlyList<string> TextCategories { get; } = ["Tous", "Titres", "Cinéma & Luxe", "Sous-titres", "Manuscrit & Vlog", "Gaming & Techno", "Bandeaux", "Animés"];
+    public IReadOnlyList<string> EffectCategories { get; } = ["Tous", "Flous & Optique", "Rétro & Pellicule", "Glitch & Distorsion", "Lumière & Art"];
 
     public IReadOnlyList<double> AllFpsOptions { get; } = [24.0, 25.0, 30.0, 50.0, 60.0];
     public IReadOnlyList<string> ProjectModes { get; } = ["Video", "Photo", "Color"];
@@ -498,13 +513,47 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public IReadOnlyList<MotionPresetVm> MotionPresets { get; } =
     [
         new(MotionPreset.None, "Statique"),
-        new(MotionPreset.KenBurnsZoomIn, "Zoom Doux (Ken Burns +)"),
-        new(MotionPreset.KenBurnsZoomOut, "Dézoom Doux (Ken Burns -)"),
+        new(MotionPreset.FadeInOut, "Fondu Entrée / Sortie"),
+        new(MotionPreset.PopUp, "Pop Up Entrée"),
+        new(MotionPreset.PopDown, "Pop Down Zoom"),
+        new(MotionPreset.KenBurnsZoomIn, "Zoom Avant (Ken Burns +)"),
+        new(MotionPreset.KenBurnsZoomOut, "Zoom Arrière (Ken Burns -)"),
+        new(MotionPreset.MiniZoom, "Mini Zoom Subtil"),
+        new(MotionPreset.SlideInLeft, "Glisser Gauche"),
+        new(MotionPreset.SlideInRight, "Glisser Droite"),
+        new(MotionPreset.SlideInUp, "Glisser Haut"),
+        new(MotionPreset.SlideInDown, "Glisser Bas"),
         new(MotionPreset.PanLeft, "Travelling Gauche"),
         new(MotionPreset.PanRight, "Travelling Droite"),
-        new(MotionPreset.FadeInOut, "Apparition / Disparition"),
+        new(MotionPreset.SpinIn, "Rotation Entrée"),
+        new(MotionPreset.SpinOut, "Rotation Sortie"),
+        new(MotionPreset.FlipHorizontal, "Flip Horizontal"),
+        new(MotionPreset.FlipVertical, "Flip Vertical"),
+        new(MotionPreset.SwingTop, "Bascule Haut"),
+        new(MotionPreset.SwingBottom, "Bascule Bas"),
+        new(MotionPreset.DropIn, "Chute Gravité"),
+        new(MotionPreset.BounceIn, "Rebond Entrée"),
+        new(MotionPreset.ElasticIn, "Élastique Entrée"),
+        new(MotionPreset.FoldIn, "Dépliage Vertical"),
+        new(MotionPreset.ExpandIn, "Expansion Horizontale"),
+        new(MotionPreset.RollIn, "Roulade Entrée"),
+        new(MotionPreset.PulseBeat, "Battement (Pulse)"),
+        new(MotionPreset.Heartbeat, "Cœur (Heartbeat)"),
         new(MotionPreset.HandheldShake, "Caméra Épaule"),
-        new(MotionPreset.PulseBeat, "Pulsation Rythmique")
+        new(MotionPreset.Earthquake, "Séisme Fort"),
+        new(MotionPreset.Wiggle, "Dandinement (Wiggle)"),
+        new(MotionPreset.FloatSmooth, "Flottement Doux"),
+        new(MotionPreset.Levitate, "Lévitation 3D"),
+        new(MotionPreset.Pendulum, "Pendule"),
+        new(MotionPreset.SwingLoop, "Balancier Boucle"),
+        new(MotionPreset.SpinLoop, "Rotation Continue"),
+        new(MotionPreset.WaveMotion, "Vague Fluide"),
+        new(MotionPreset.JellySquash, "Gelée Élastique"),
+        new(MotionPreset.BounceLoop, "Rebond Continu"),
+        new(MotionPreset.BlinkPulse, "Clignotement"),
+        new(MotionPreset.FlashPop, "Flash Rythmé"),
+        new(MotionPreset.JitterMicro, "Micro Jitter"),
+        new(MotionPreset.RockSway, "Balancement Rock")
     ];
 
     public IReadOnlyList<HslBandVm> HslBandCatalog { get; } =
@@ -585,15 +634,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             .ToList();
 
         AllEffectCatalogVms = Enum.GetValues<EffectType>()
-            .Select(t => new EffectCatalogItemVm(t, EffectNode.GetDisplayName(t), t switch
-            {
-                EffectType.ChromaKey or EffectType.PortraitGlow => "Studio & Fond Vert",
-                EffectType.HalationGlow or EffectType.LightLeak or EffectType.FilmGrain or EffectType.Vignette
-                    or EffectType.AnamorphicFlare or EffectType.CinematicLetterbox or EffectType.SplitToningPro => "Cinéma & Lumière",
-                EffectType.GlitchRgbSplit or EffectType.ChromaticAberration or EffectType.RadialZoomBlur
-                    or EffectType.VhsRetroTape or EffectType.DirectionalMotionBlur or EffectType.MirrorSymmetry => "Dynamique & Viral",
-                _ => "Optique & Retouche"
-            }))
+            .Select(t => new EffectCatalogItemVm(t, EffectNode.GetDisplayName(t), EffectNode.GetCategory(t)))
             .ToList();
 
         var allLuts = BuiltInLuts.Catalog
@@ -627,6 +668,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             : "Export PNG/JPEG natif (FFmpeg absent)";
 
         ExportOutputPath = Session.Project.ExportSettings.OutputPath;
+        InitializeV8Systems();
         RefreshDraftProjects();
         RefreshMidiDevices();
         RefreshFilteredGalleries();
@@ -693,6 +735,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                     Thread.Sleep(5);
                 }
             });
+
+        EnsureV8Thumbnails();
     }
 
     private static void LoadGroupOnce(ref int flag, Action work)
@@ -805,17 +849,21 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
 
         FilteredTextTemplates.Clear();
+        string tq = TextSearchQuery.Trim();
         foreach (var t in AllTextTemplateVms)
         {
-            if (SelectedTextCategory == "Tous" || t.Category.Equals(SelectedTextCategory, StringComparison.OrdinalIgnoreCase))
-                FilteredTextTemplates.Add(t);
+            bool catOk = SelectedTextCategory == "Tous" || t.Category.Equals(SelectedTextCategory, StringComparison.OrdinalIgnoreCase);
+            bool qOk = string.IsNullOrEmpty(tq) || t.DisplayName.Contains(tq, StringComparison.OrdinalIgnoreCase);
+            if (catOk && qOk) FilteredTextTemplates.Add(t);
         }
 
         FilteredEffectCatalog.Clear();
+        string eq = EffectSearchQuery.Trim();
         foreach (var fx in AllEffectCatalogVms)
         {
-            if (SelectedEffectCategory == "Tous" || fx.Category.Equals(SelectedEffectCategory, StringComparison.OrdinalIgnoreCase))
-                FilteredEffectCatalog.Add(fx);
+            bool catOk = SelectedEffectCategory == "Tous" || fx.Category.Equals(SelectedEffectCategory, StringComparison.OrdinalIgnoreCase);
+            bool qOk = string.IsNullOrEmpty(eq) || fx.DisplayName.Contains(eq, StringComparison.OrdinalIgnoreCase);
+            if (catOk && qOk) FilteredEffectCatalog.Add(fx);
         }
     }
 
@@ -1140,6 +1188,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                     VideoScopeData? scopes = needScopes && rendered != null
                         ? VideoScopeAnalyzer.Analyze(rendered)
                         : null;
+
+                    UpdateCachedPreviewAndDraftThumbnail(rendered, projectSnap);
 
                     var readyImg = rendered;
                     Dispatcher.UIThread.Post(() =>
@@ -1957,7 +2007,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         ShowToast($"Animation « {preset} » appliquée");
     }
     [RelayCommand] private void AddProceduralMedia(string preset) => Exec("media.add_procedural", new { preset });
-    [RelayCommand] private void AddTimelineTrack(string kind) => Exec("timeline.add_track", new { kind });
+    [RelayCommand]
+    private void AddTimelineTrack(string kind)
+    {
+        Exec("timeline.add_track", new { kind });
+        var last = Session.Project.Timeline.Tracks.LastOrDefault();
+        ShowToast(last != null ? $"Piste « {last.Name} » ajoutée ({Session.Project.Timeline.Tracks.Count} pistes)" : "Piste ajoutée");
+    }
 
     // Photo commands
     [RelayCommand] private void SetPhotoTool(PhotoToolMode mode) => PhotoTool = mode;
@@ -2266,6 +2322,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 RightInspectorTabIndex = 1;
                 ShowToast($"Titre « {payload.Label} » placé à {tc}");
                 break;
+            case StudioDragKind.Sticker:
+                Exec("timeline.add_sticker", new { kind = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
+                ShowToast($"Sticker « {payload.Label} » placé à {tc}");
+                break;
             case StudioDragKind.Transition:
             {
                 string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
@@ -2540,6 +2600,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         Session.Project.FilePath = path;
         ProjectLibraryService.SaveDraft(Session.Project, ActiveWorkspace.ToString(), writeAutosaveBackup: true);
+        SaveCurrentDraftThumbnailNow();
         RefreshDraftProjects();
         StatusMessage = $"Projet enregistré : {path}";
     }
@@ -2548,6 +2609,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(Session.Project.FilePath)) return false;
         ProjectLibraryService.SaveDraft(Session.Project, ActiveWorkspace.ToString(), writeAutosaveBackup: true);
+        SaveCurrentDraftThumbnailNow();
         RefreshDraftProjects();
         StatusMessage = $"Projet enregistré ({DateTime.Now:HH:mm:ss})";
         return true;
@@ -2620,6 +2682,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             ratio = ProjectRatioTag
         };
         _deckServer.CommandsProvider = () => Session.Registry.GetAllDescriptors().Select(d => new { d.Id, d.Category, d.Description });
+        _deckServer.PreviewJpegProvider = () => _latestFrameJpeg;
         _deckServer.CommandExecutor = (cmd, argsJson) =>
         {
             object res = new { success = false, message = "Erreur" };
@@ -2628,6 +2691,19 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                 if (cmd == "ui.toggle_play") { TogglePlayPause(); res = new { success = true, playing = IsPlaying }; return; }
                 if (cmd == "ui.step_back") { StepFrameBy(-1); res = new { success = true }; return; }
                 if (cmd == "ui.step_forward") { StepFrameBy(1); res = new { success = true }; return; }
+                if (cmd == "color.auto_balance") { AnalyzeAndApplyAiColor(); res = new { success = true, message = AiColorDiagnosticText }; return; }
+                if (cmd == "ui.set_theme" && !string.IsNullOrWhiteSpace(argsJson))
+                {
+                    try
+                    {
+                        using var d = JsonDocument.Parse(argsJson);
+                        string? preset = d.RootElement.TryGetProperty("preset", out var pe) ? pe.GetString() : "Crimson";
+                        SelectThemePreset(preset ?? "Crimson");
+                        res = new { success = true, theme = ActiveThemePreset };
+                        return;
+                    }
+                    catch { }
+                }
                 var cr = Session.ExecuteJson(cmd, argsJson);
                 res = new { success = cr.Success, message = cr.Message };
             });
@@ -2747,10 +2823,16 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         {
             try
             {
-                _deckServer.Start(RemoteDeckPort);
-                RemoteDeckUrl = _deckServer.BaseUrl;
-                RemoteDeckStatusText = $"Actif sur {_deckServer.BaseUrl}";
+                _workspaceConfig.HardwareSync.RemoteDeckAllowLan = RemoteDeckAllowLan;
+                _workspaceConfig.HardwareSync.RemoteDeckPin = RemoteDeckPin;
+                try { _workspaceConfig.Save(); } catch { }
+                _deckServer.Start(RemoteDeckPort, RemoteDeckAllowLan, RemoteDeckPin);
+                RemoteDeckUrl = _deckServer.LanCompanionUrl;
+                RemoteDeckStatusText = _deckServer.LanEnabled
+                    ? $"Companion LAN actif sur {_deckServer.LanCompanionUrl}"
+                    : $"Actif localement sur {_deckServer.BaseUrl} (PIN {RemoteDeckPin})";
                 RemoteDeckToggleLabel = "Arrêter Deck";
+                RefreshCompanionQrBitmap();
             }
             catch (Exception ex) { RemoteDeckStatusText = $"Erreur Deck : {ex.Message}"; }
         }

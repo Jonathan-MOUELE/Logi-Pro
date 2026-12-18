@@ -13,7 +13,7 @@
             <Image Source="avares://OpenCraftStudio/Assets/AppIcon.png" Width="30" Height="30"/>
             <StackPanel VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="OpenCraft" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC"/>
-              <TextBlock Text="STUDIO SUITE v7" FontSize="9.5" FontWeight="Bold" Foreground="#00D1E0" LetterSpacing="1.0"/>
+              <TextBlock Text="STUDIO SUITE v8" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource AccentLightBrush}" LetterSpacing="1.0"/>
             </StackPanel>
           </StackPanel>
 
@@ -21,7 +21,7 @@
             <Button Classes="studio" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,9"
                     Command="{Binding OpenNewProjectDialogCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <ctrl:LucideIcon Icon="plus" Size="16" Brush="#00C6D7"/>
+                <ctrl:LucideIcon Icon="plus" Size="16" Brush="{DynamicResource AccentBrush}"/>
                 <TextBlock Text="Nouveau Projet" FontWeight="SemiBold"/>
               </StackPanel>
             </Button>
@@ -66,7 +66,7 @@
             <Button Classes="tool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,8"
                     Command="{Binding OpenPresetsFolderInExplorerCommand}">
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <ctrl:LucideIcon Icon="sparkles" Size="15" Brush="#00C6D7"/>
+                <ctrl:LucideIcon Icon="sparkles" Size="15" Brush="{DynamicResource AccentLightBrush}"/>
                 <TextBlock Text="Dossier Presets"/>
               </StackPanel>
             </Button>
@@ -87,21 +87,21 @@
           <!-- Workspace Drafts Folder Bar (First-run & Always accessible) -->
           <Border Background="#16181F" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10" Padding="14,12">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
-              <Border Grid.Column="0" Background="#1D2733" CornerRadius="6" Width="34" Height="34" Margin="0,0,12,0">
-                <ctrl:LucideIcon Icon="folder-plus" Size="17" Brush="#00C6D7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Border Grid.Column="0" Background="{DynamicResource AccentTintBrush}" CornerRadius="7" Width="34" Height="34" Margin="0,0,12,0">
+                <ctrl:LucideIcon Icon="folder-plus" Size="17" Brush="{DynamicResource AccentLightBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBlock Text="Dossier de base des projets (Drafts)" FontSize="12.5" FontWeight="SemiBold" Foreground="#F3F4F6"/>
-                  <Border IsVisible="{Binding IsFirstRunFolderPromptVisible}" Background="#14A3B8" CornerRadius="4" Padding="6,1">
-                    <TextBlock Text="Configuration recommandée" FontSize="10.5" FontWeight="Bold" Foreground="#090B0E"/>
+                  <Border IsVisible="{Binding IsFirstRunFolderPromptVisible}" Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,1">
+                    <TextBlock Text="Configuration recommandée" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentOnBrush}"/>
                   </Border>
                 </StackPanel>
                 <TextBlock Text="{Binding BaseDraftsFolder}" FontSize="11.5" Foreground="#9CA3AF" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <Button Grid.Column="2" Classes="primary" Margin="8,0,0,0" Click="OnPickBaseDraftsFolderClick">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ctrl:LucideIcon Icon="folder" Size="13" Brush="#080A0D"/>
+                  <ctrl:LucideIcon Icon="folder" Size="13" Brush="{DynamicResource AccentOnBrush}"/>
                   <TextBlock Text="Choisir dossier"/>
                 </StackPanel>
               </Button>
@@ -113,23 +113,17 @@
             </Grid>
           </Border>
 
-          <!-- Big Cyan-to-Violet CapCut Hero Banner (Creates Empty Project) -->
-          <Button Padding="0" CornerRadius="12" HorizontalAlignment="Stretch" Height="98" BorderThickness="0"
+          <!-- Big Dynamic Theme Hero Banner (Apple Silicon × CapCut × DaVinci) -->
+          <Button Padding="0" CornerRadius="14" HorizontalAlignment="Stretch" Height="98" BorderThickness="0"
+                  Background="{DynamicResource HeroGradientBrush}"
                   Command="{Binding OpenNewProjectDialogCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Edit}">
-            <Button.Background>
-              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Color="#14A3B8" Offset="0"/>
-                <GradientStop Color="#5B67E8" Offset="0.6"/>
-                <GradientStop Color="#8B4CF6" Offset="1"/>
-              </LinearGradientBrush>
-            </Button.Background>
             <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-              <Border Background="#FFFFFF" CornerRadius="6" Width="28" Height="28">
+              <Border Background="#FFFFFF" CornerRadius="8" Width="30" Height="30">
                 <ctrl:LucideIcon Icon="plus" Size="18" Brush="#111318" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="Créer un projet" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
-                <TextBlock Text="Nouveau montage vierge prêt à importer vos rushs, photos et musiques" FontSize="11.5" Foreground="#E0F2FE"/>
+                <TextBlock Text="Nouveau montage vierge prêt à importer vos rushs, photos, RAW Nikon/Leica/Samsung et musiques" FontSize="11.5" Foreground="#F1F5F9"/>
               </StackPanel>
             </StackPanel>
           </Button>
@@ -139,7 +133,7 @@
             <Button Classes="studio" Margin="0,0,10,8" Padding="14,9"
                     Command="{Binding OpenNewProjectDialogCommand}" CommandParameter="{x:Static vm:WorkspaceTab.Photo}">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <ctrl:LucideIcon Icon="brush" Size="15" Brush="#00C6D7"/>
+                <ctrl:LucideIcon Icon="brush" Size="15" Brush="{DynamicResource AccentLightBrush}"/>
                 <TextBlock Text="Nouveau Projet Photo" FontWeight="SemiBold"/>
               </StackPanel>
             </Button>
@@ -151,7 +145,7 @@
             </Button>
             <Button Classes="studio" Margin="0,0,10,8" Padding="14,9" Click="OnHubImportMediaClick">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <ctrl:LucideIcon Icon="upload" Size="15" Brush="#00C6D7"/>
+                <ctrl:LucideIcon Icon="upload" Size="15" Brush="{DynamicResource AccentLightBrush}"/>
                 <TextBlock Text="Importer fichiers"/>
               </StackPanel>
             </Button>
@@ -184,7 +178,7 @@
                           Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).StartProjectWithFormatCommand}"
                           CommandParameter="{Binding Preset}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                      <ctrl:LucideIcon Icon="ratio" Size="13" Brush="#00C6D7"/>
+                      <ctrl:LucideIcon Icon="ratio" Size="13" Brush="{DynamicResource AccentLightBrush}"/>
                       <TextBlock Text="{Binding Label}" FontSize="11.5"/>
                     </StackPanel>
                   </Button>
@@ -232,18 +226,32 @@
                       <Button Padding="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).OpenDraftProjectCommand}"
                               CommandParameter="{Binding}">
-                        <Border Background="#1E212B" CornerRadius="7" Height="96" Padding="10">
-                          <Grid RowDefinitions="Auto,*,Auto">
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6">
-                              <Border Background="#00C6D7" CornerRadius="4" Padding="6,2">
-                                <TextBlock Text="{Binding RatioTag}" FontSize="10" FontWeight="Bold" Foreground="#090B0E"/>
-                              </Border>
-                              <Border Background="#2A2E3B" CornerRadius="4" Padding="6,2">
-                                <TextBlock Text="{Binding Mode}" FontSize="10" Foreground="#D1D5DB"/>
-                              </Border>
-                            </StackPanel>
-                            <ctrl:LucideIcon Grid.Row="1" Icon="film" Size="26" Brush="#4B5563" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Row="2" Text="{Binding ModifiedText}" FontSize="10" Foreground="#9CA3AF" HorizontalAlignment="Right"/>
+                        <Border Background="#181B25" CornerRadius="8" Height="118" ClipToBounds="True">
+                          <Grid>
+                            <!-- Real rendered cover frame preview (thumbnail.png or first media image) -->
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}"/>
+                            <Border IsVisible="{Binding HasThumbnail}">
+                              <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                  <GradientStop Color="#88080A10" Offset="0"/>
+                                  <GradientStop Color="#10080A10" Offset="0.45"/>
+                                  <GradientStop Color="#C0080A10" Offset="1"/>
+                                </LinearGradientBrush>
+                              </Border.Background>
+                            </Border>
+                            <ctrl:LucideIcon Icon="film" Size="28" Brush="#4B5563" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             IsVisible="{Binding !HasThumbnail}"/>
+                            <Grid RowDefinitions="Auto,*,Auto" Margin="9">
+                              <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6">
+                                <Border Background="{DynamicResource AccentBrush}" CornerRadius="4" Padding="6,2">
+                                  <TextBlock Text="{Binding RatioTag}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentOnBrush}"/>
+                                </Border>
+                                <Border Background="#CC1C202E" CornerRadius="4" Padding="6,2">
+                                  <TextBlock Text="{Binding Mode}" FontSize="10" Foreground="#E2E8F0"/>
+                                </Border>
+                              </StackPanel>
+                              <TextBlock Grid.Row="2" Text="{Binding ModifiedText}" FontSize="10" Foreground="#E2E8F0" HorizontalAlignment="Right"/>
+                            </Grid>
                           </Grid>
                         </Border>
                       </Button>

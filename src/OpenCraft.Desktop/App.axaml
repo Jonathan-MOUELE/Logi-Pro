@@ -6,46 +6,58 @@
     <FontFamily x:Key="StudioFont">avares://Avalonia.Fonts.Inter/Assets#Inter, Segoe UI, SF Pro Display, sans-serif</FontFamily>
     <FontFamily x:Key="StudioMonoFont">JetBrains Mono, Consolas, Menlo, monospace</FontFamily>
 
-    <Color x:Key="SystemAccentColor">#00D1E0</Color>
-    <Color x:Key="SystemAccentColorLight1">#2AE2F0</Color>
-    <Color x:Key="SystemAccentColorLight2">#63ECF7</Color>
-    <Color x:Key="SystemAccentColorDark1">#00AAB8</Color>
+    <!-- V8 Dynamic Theme Tokens (Default: Crimson Pro Red #FF2D46, live switchable to Blue / Green RGB / Cyan / Custom RGB) -->
+    <Color x:Key="SystemAccentColor">#FF2D46</Color>
+    <Color x:Key="SystemAccentColorLight1">#FF5C70</Color>
+    <Color x:Key="SystemAccentColorLight2">#FF8594</Color>
+    <Color x:Key="SystemAccentColorDark1">#CC1930</Color>
 
-    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#00D1E0" />
-    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#2AE2F0" />
-    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#00AAB8" />
-    <SolidColorBrush x:Key="SliderThumbBackground" Color="#00D1E0" />
-    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#56EEFA" />
-    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#009FAD" />
-    <SolidColorBrush x:Key="SliderTrackFill" Color="#252A38" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#FF2D46" />
+    <SolidColorBrush x:Key="AccentLightBrush" Color="#FF5C70" />
+    <SolidColorBrush x:Key="AccentDarkBrush" Color="#CC1930" />
+    <SolidColorBrush x:Key="AccentTintBrush" Color="#2D1017" />
+    <SolidColorBrush x:Key="AccentOnBrush" Color="#FFFFFF" />
+    <LinearGradientBrush x:Key="HeroGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+      <GradientStop Color="#FF2D46" Offset="0" />
+      <GradientStop Color="#B91C4A" Offset="0.55" />
+      <GradientStop Color="#6D28D9" Offset="1" />
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FF2D46" />
+    <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FF5C70" />
+    <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#CC1930" />
+    <SolidColorBrush x:Key="SliderThumbBackground" Color="#FF2D46" />
+    <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FF7587" />
+    <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#B81428" />
+    <SolidColorBrush x:Key="SliderTrackFill" Color="#262B3A" />
     <x:Double x:Key="SliderHorizontalThumbWidth">13</x:Double>
     <x:Double x:Key="SliderHorizontalThumbHeight">13</x:Double>
     <x:Double x:Key="SliderVerticalThumbWidth">13</x:Double>
     <x:Double x:Key="SliderVerticalThumbHeight">13</x:Double>
 
-    <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill" Color="#00D1E0" />
-    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#00D1E0" />
-    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#2AE2F0" />
-    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#070A0F" />
+    <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill" Color="#FF2D46" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF2D46" />
+    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF5C70" />
+    <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
   </Application.Resources>
 
   <Application.Styles>
     <FluentTheme>
       <FluentTheme.Palettes>
         <ColorPaletteResources x:Key="Dark"
-                               Accent="#00D1E0"
+                               Accent="#FF2D46"
                                AltHigh="#08090D"
-                               AltLow="#11131A"
-                               AltMedium="#161922"
-                               AltMediumHigh="#1C202C"
-                               AltMediumLow="#0F1117"
-                               BaseHigh="#F1F5F9"
+                               AltLow="#10121A"
+                               AltMedium="#161923"
+                               AltMediumHigh="#1C202E"
+                               AltMediumLow="#0E1017"
+                               BaseHigh="#F4F7FB"
                                BaseLow="#242938"
                                BaseMedium="#94A3B8"
                                BaseMediumHigh="#CBD5E1"
                                BaseMediumLow="#64748B"
                                ChromeAltLow="#CBD5E1"
-                               ChromeBlackHigh="#07080B"
+                               ChromeBlackHigh="#06070A"
                                ChromeBlackLow="#181B25"
                                ChromeBlackMedium="#101219"
                                ChromeBlackMediumLow="#151822"
@@ -65,7 +77,7 @@
 
     <Style Selector="Window">
       <Setter Property="Background" Value="#08090D" />
-      <Setter Property="Foreground" Value="#E2E8F0" />
+      <Setter Property="Foreground" Value="#E8EEF6" />
       <Setter Property="FontFamily" Value="{StaticResource StudioFont}" />
     </Style>
 
@@ -73,61 +85,62 @@
       <Setter Property="FontFamily" Value="{StaticResource StudioFont}" />
     </Style>
 
+    <!-- Apple Silicon × DaVinci × Samsung One UI layered glass panels -->
     <Style Selector="Border.panel">
-      <Setter Property="Background" Value="#11131A" />
-      <Setter Property="BorderBrush" Value="#1E2332" />
+      <Setter Property="Background" Value="#11131B" />
+      <Setter Property="BorderBrush" Value="#202535" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="10" />
     </Style>
 
     <Style Selector="Border.card">
-      <Setter Property="Background" Value="#161923" />
-      <Setter Property="BorderBrush" Value="#242A3B" />
+      <Setter Property="Background" Value="#161924" />
+      <Setter Property="BorderBrush" Value="#252B3D" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="CornerRadius" Value="9" />
     </Style>
     <Style Selector="Border.card:pointerover">
-      <Setter Property="BorderBrush" Value="#3A4460" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
 
     <Style Selector="Button.studio">
-      <Setter Property="Background" Value="#181C27" />
-      <Setter Property="Foreground" Value="#E2E8F0" />
-      <Setter Property="BorderBrush" Value="#272D3F" />
+      <Setter Property="Background" Value="#181C28" />
+      <Setter Property="Foreground" Value="#E8EEF6" />
+      <Setter Property="BorderBrush" Value="#282F42" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Padding" Value="10,6" />
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Button.studio:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#212738" />
-      <Setter Property="BorderBrush" Value="#00D1E0" />
+      <Setter Property="Background" Value="#22283A" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="Button.studio.active">
-      <Setter Property="Background" Value="#102C36" />
-      <Setter Property="BorderBrush" Value="#00D1E0" />
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
 
     <Style Selector="Button.navTab">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#94A3B8" />
+      <Setter Property="Foreground" Value="#98A4B8" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Padding" Value="10,5" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Button.navTab:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#1A1E2B" />
-      <Setter Property="TextBlock.Foreground" Value="#F8FAFC" />
+      <Setter Property="Background" Value="#1B202E" />
+      <Setter Property="TextBlock.Foreground" Value="#FFFFFF" />
     </Style>
     <Style Selector="Button.navTab.active">
-      <Setter Property="Background" Value="#0F2A34" />
-      <Setter Property="BorderBrush" Value="#00D1E0" />
-      <Setter Property="Foreground" Value="#38F2FF" />
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
@@ -136,58 +149,58 @@
       <Setter Property="Foreground" Value="#CBD5E1" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="7,5" />
       <Setter Property="FontSize" Value="11.5" />
     </Style>
     <Style Selector="Button.tool:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#1E2332" />
-      <Setter Property="BorderBrush" Value="#2E364D" />
+      <Setter Property="Background" Value="#1F2434" />
+      <Setter Property="BorderBrush" Value="#303850" />
     </Style>
     <Style Selector="Button.tool.active">
-      <Setter Property="Background" Value="#102C36" />
-      <Setter Property="BorderBrush" Value="#00D1E0" />
-      <Setter Property="Foreground" Value="#38F2FF" />
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
     </Style>
 
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="#00D1E0" />
-      <Setter Property="Foreground" Value="#070A0F" />
-      <Setter Property="BorderBrush" Value="#2AE2F0" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentOnBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentLightBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="Padding" Value="12,6" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#2AE6F5" />
-      <Setter Property="TextBlock.Foreground" Value="#070A0F" />
+      <Setter Property="Background" Value="{DynamicResource AccentLightBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentOnBrush}" />
     </Style>
     <Style Selector="Button.primary:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#00AEC0" />
-      <Setter Property="TextBlock.Foreground" Value="#070A0F" />
+      <Setter Property="Background" Value="{DynamicResource AccentDarkBrush}" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentOnBrush}" />
     </Style>
 
     <Style Selector="Button.cat">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#94A3B8" />
+      <Setter Property="Foreground" Value="#9CA8BC" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="8,5" />
       <Setter Property="FontSize" Value="11.5" />
     </Style>
     <Style Selector="Button.cat:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#1A1E2B" />
-      <Setter Property="TextBlock.Foreground" Value="#00D1E0" />
+      <Setter Property="Background" Value="#1B202E" />
+      <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentLightBrush}" />
     </Style>
 
     <Style Selector="TextBlock.sectionTitle">
       <Setter Property="FontSize" Value="10.5" />
       <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="#7E8BA3" />
+      <Setter Property="Foreground" Value="#8290A8" />
       <Setter Property="LetterSpacing" Value="0.8" />
     </Style>
 
@@ -198,9 +211,9 @@
     </Style>
 
     <Style Selector="TextBox">
-      <Setter Property="Background" Value="#0C0E14" />
-      <Setter Property="BorderBrush" Value="#252B3C" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Background" Value="#0C0E15" />
+      <Setter Property="BorderBrush" Value="#262C3E" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="MinHeight" Value="30" />
       <Setter Property="Padding" Value="8,5" />
@@ -208,27 +221,27 @@
 
     <Style Selector="ComboBox">
       <Setter Property="Background" Value="#151822" />
-      <Setter Property="BorderBrush" Value="#252B3C" />
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderBrush" Value="#262C3E" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="MinHeight" Value="29" />
     </Style>
 
     <Style Selector="TabItem">
       <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="Padding" Value="7,5" />
       <Setter Property="MinHeight" Value="30" />
       <Setter Property="Foreground" Value="#94A3B8" />
     </Style>
     <Style Selector="TabItem:selected">
-      <Setter Property="Foreground" Value="#F8FAFC" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style Selector="ProgressBar">
-      <Setter Property="Foreground" Value="#00D1E0" />
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Background" Value="#1E2332" />
-      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="CornerRadius" Value="5" />
     </Style>
 
     <Style Selector="GridSplitter">
@@ -237,25 +250,25 @@
       <Setter Property="CornerRadius" Value="2" />
     </Style>
     <Style Selector="GridSplitter:pointerover">
-      <Setter Property="Background" Value="#00D1E0" />
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     </Style>
 
     <Style Selector="Border.dragThumb">
-      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="ClipToBounds" Value="True" />
       <Setter Property="Background" Value="#151822" />
       <Setter Property="BorderBrush" Value="#262C3D" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Button:pointerover Border.dragThumb">
-      <Setter Property="BorderBrush" Value="#00D1E0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
 
     <Style Selector="ContextMenu">
       <Setter Property="Background" Value="#141722" />
       <Setter Property="BorderBrush" Value="#2A3145" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="4" />
     </Style>
     <Style Selector="MenuItem">

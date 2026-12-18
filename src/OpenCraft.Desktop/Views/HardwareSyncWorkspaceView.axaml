@@ -3,6 +3,7 @@
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
              xmlns:hw="clr-namespace:OpenCraft.Automation.Hardware;assembly=OpenCraft.Automation"
+             xmlns:cam="clr-namespace:OpenCraft.Core.Hardware;assembly=OpenCraft.Core"
              x:Class="OpenCraft.Desktop.Views.HardwareSyncWorkspaceView"
              x:DataType="vm:StudioViewModel">
   <ScrollViewer Padding="18">
@@ -56,37 +57,50 @@
           </StackPanel>
         </Border>
 
-        <!-- HTTP Web Deck / Stream Deck / Companion -->
+        <!-- HTTP Web Deck / Android Companion App (QR + PIN + LAN) -->
         <Border Grid.Row="0" Grid.Column="1" Classes="panel" Padding="16" Margin="8,0,0,8">
-          <StackPanel Spacing="10">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <ctrl:LucideIcon Icon="grid" Size="17" Brush="#F59E0B"/>
-                <TextBlock Text="Stream Deck / Bitfocus Companion / Web Deck" FontSize="14" FontWeight="Bold"/>
-              </StackPanel>
-              <Button Grid.Column="1" Classes="primary" Content="{Binding RemoteDeckToggleLabel}" Command="{Binding ToggleRemoteDeckCommand}"/>
-            </Grid>
-            <TextBlock Text="{Binding RemoteDeckStatusText}" FontSize="12" Foreground="#F59E0B"/>
-            <Grid ColumnDefinitions="120,*" >
-              <StackPanel Grid.Column="0" Spacing="4" Margin="0,0,8,0">
-                <TextBlock Text="Port HTTP local" FontSize="11" Foreground="#9CA3AF"/>
-                <TextBox Text="{Binding RemoteDeckPort}"/>
-              </StackPanel>
-              <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="URL Control Deck &amp; API JSON" FontSize="11" Foreground="#9CA3AF"/>
-                <TextBox Text="{Binding RemoteDeckUrl}" IsReadOnly="True"/>
-              </StackPanel>
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="studio" Command="{Binding OpenWebDeckInBrowserCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <ctrl:LucideIcon Icon="external-link" Size="13" Brush="#00C6D7"/>
-                  <TextBlock Text="Ouvrir le Web Control Deck"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="8" Margin="0,0,12,0">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <ctrl:LucideIcon Icon="grid" Size="17" Brush="{DynamicResource AccentBrush}"/>
+                  <TextBlock Text="App Compagnon Android &amp; Stream Deck" FontSize="14" FontWeight="Bold"/>
                 </StackPanel>
-              </Button>
-              <Button Classes="studio" Content="Ouvrir Profils Hardware" Command="{Binding OpenHardwareProfilesFolderCommand}"/>
+                <Button Grid.Column="1" Classes="primary" Content="{Binding RemoteDeckToggleLabel}" Command="{Binding ToggleRemoteDeckCommand}"/>
+              </Grid>
+              <TextBlock Text="{Binding RemoteDeckStatusText}" FontSize="11.5" Foreground="{DynamicResource AccentLightBrush}" TextWrapping="Wrap"/>
+              <Grid ColumnDefinitions="85,105,*">
+                <StackPanel Grid.Column="0" Spacing="3" Margin="0,0,6,0">
+                  <TextBlock Text="Port HTTP" FontSize="10.5" Foreground="#9CA3AF"/>
+                  <TextBox Text="{Binding RemoteDeckPort}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,6,0">
+                  <TextBlock Text="PIN Sécurité" FontSize="10.5" Foreground="#9CA3AF"/>
+                  <TextBox Text="{Binding RemoteDeckPin}" IsReadOnly="True" FontFamily="{StaticResource StudioMonoFont}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="3">
+                  <TextBlock Text="URL Companion &amp; PWA Android" FontSize="10.5" Foreground="#9CA3AF"/>
+                  <TextBox Text="{Binding RemoteDeckUrl}" IsReadOnly="True"/>
+                </StackPanel>
+              </Grid>
+              <CheckBox Content="Autoriser l'accès Wi-Fi LAN (téléphone Android sur même réseau)" IsChecked="{Binding RemoteDeckAllowLan}" FontSize="11.5"/>
+              <WrapPanel>
+                <Button Classes="studio" Margin="0,0,6,6" Command="{Binding OpenWebDeckInBrowserCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <ctrl:LucideIcon Icon="external-link" Size="13" Brush="{DynamicResource AccentLightBrush}"/>
+                    <TextBlock Text="Ouvrir Companion"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="studio" Margin="0,0,6,6" Content="Nouveau PIN" Command="{Binding RegenerateCompanionPinCommand}"/>
+                <Button Classes="studio" Margin="0,0,6,6" Content="Code Android Kotlin" Command="{Binding OpenAndroidProjectFolderCommand}"/>
+                <Button Classes="studio" Margin="0,0,0,6" Content="Profils HW" Command="{Binding OpenHardwareProfilesFolderCommand}"/>
+              </WrapPanel>
+              <TextBlock Text="{Binding CompanionLanHint}" FontSize="10.5" Foreground="#94A3B8" TextWrapping="Wrap"/>
             </StackPanel>
-          </StackPanel>
+            <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="8" Padding="6" VerticalAlignment="Center" Width="136" Height="136">
+              <Image Source="{Binding CompanionQrBitmap}" Stretch="Uniform"/>
+            </Border>
+          </Grid>
         </Border>
 
         <!-- MIDI Hardware Controller -->
@@ -142,10 +156,13 @@
             <ListBox ItemsSource="{Binding DetectedCameraFiles}" MaxHeight="96" Background="#111216" BorderBrush="#262832" BorderThickness="1">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="hw:CameraCardFile">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="2">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="2">
                     <TextBlock Grid.Column="0" Text="{Binding FileName}" FontSize="11.5" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="{Binding CameraSource}" FontSize="10.5" Foreground="#9CA3AF" Margin="8,0" VerticalAlignment="Center"/>
-                    <Button Grid.Column="2" Classes="primary" Content="Importer" Padding="6,2"
+                    <Button Grid.Column="2" Classes="studio" Content="Ingest Pro + Proxy" Padding="6,2" Margin="0,0,4,0"
+                            Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).IngestCameraFileProCommand}"
+                            CommandParameter="{Binding FullPath}"/>
+                    <Button Grid.Column="3" Classes="primary" Content="Importer" Padding="6,2"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ImportDetectedCameraFileCommand}"
                             CommandParameter="{Binding FullPath}"/>
                   </Grid>
@@ -155,6 +172,41 @@
           </StackPanel>
         </Border>
       </Grid>
+
+      <!-- Pro Camera Profiles (Nikon / Leica / Samsung / Sony / Canon / Blackmagic / DJI / GoPro / Apple) -->
+      <Border Classes="panel" Padding="16">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ctrl:LucideIcon Icon="camera" Size="18" Brush="{DynamicResource AccentBrush}"/>
+              <TextBlock Text="Boîtiers Pro &amp; Science Couleur (Nikon, Leica, Samsung, Sony, Canon, BMD, DJI, Apple)" FontSize="14.5" FontWeight="Bold"/>
+            </StackPanel>
+            <Button Grid.Column="1" Classes="studio" Margin="0,0,8,0" Content="Éditer camera-profiles.json" Command="{Binding OpenCameraProfilesJsonCommand}"/>
+            <Button Grid.Column="2" Classes="primary" Content="Scanner Boîtiers USB / Cartes" Command="{Binding ScanConnectedCamerasCommand}"/>
+          </Grid>
+          <TextBlock Text="{Binding CameraProStatusText}" FontSize="12" Foreground="{DynamicResource AccentLightBrush}"/>
+          <ItemsControl ItemsSource="{Binding ProCameraProfiles}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="cam:CameraProfile">
+                <Border Classes="card" Width="226" Padding="10" Margin="0,0,8,8">
+                  <StackPanel Spacing="3">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Manufacturer}" FontSize="12.5" FontWeight="Bold"/>
+                      <TextBlock Grid.Column="1" Text="{Binding UsbVendorId}" FontFamily="{StaticResource StudioMonoFont}" FontSize="10" Foreground="#94A3B8"/>
+                    </Grid>
+                    <TextBlock Text="{Binding ColorScience.LogProfile, StringFormat='Profil : {0}'}" FontSize="11" Foreground="{DynamicResource AccentLightBrush}"/>
+                    <TextBlock Text="{Binding ProxyStrategy.ProxyCodec, StringFormat='Proxy auto >4K : {0}'}" FontSize="10.5" Foreground="#94A3B8"/>
+                    <TextBlock Text="{Binding ConnectionProtocol}" FontSize="10" Foreground="#64748B"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
 
       <!-- Editorial Interchange Bar (EDL / FCPXML / OTIO / SRT) -->
       <Border Classes="panel" Padding="16">
