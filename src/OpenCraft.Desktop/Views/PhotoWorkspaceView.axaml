@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.PhotoWorkspaceView"
              x:DataType="vm:StudioViewModel">
   <Grid RowDefinitions="46,*" Margin="6">
@@ -35,13 +36,21 @@
       </StackPanel>
     </Border>
 
-    <!-- Main 3-Column Photo Studio -->
-    <Grid Grid.Row="1" ColumnDefinitions="210,*,320">
-      <!-- Left Tools + Thumbnail Photo Filters -->
-      <Border Grid.Column="0" Classes="panel" Padding="8" Margin="0,0,6,0">
+    <!-- Main 3-Column Resizable Photo Studio -->
+    <Grid Grid.Row="1" ColumnDefinitions="214,5,*,5,320">
+      <!-- Left Tools + Draggable Thumbnail Photo Filters -->
+      <Border Grid.Column="0" Classes="panel" Padding="8">
         <ScrollViewer>
           <StackPanel Spacing="6">
             <TextBlock Classes="sectionTitle" Text="OUTILS" Margin="0,0,0,4"/>
+            <Button Classes="studio" Classes.active="{Binding IsPhotoMoveToolActive}" HorizontalAlignment="Stretch"
+                    Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Select}"
+                    ToolTip.Tip="Déplacer et redimensionner le calque actif sur le canevas (V)">
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                <ctrl:LucideIcon Icon="move" Size="13" Brush="#00C6D7"/>
+                <TextBlock Text="Déplacer / Échelle (V)"/>
+              </StackPanel>
+            </Button>
             <UniformGrid Columns="2">
               <Button Classes="studio" Classes.active="{Binding IsBrushToolActive}" Margin="2" Command="{Binding SetPhotoToolCommand}" CommandParameter="{x:Static vm:PhotoToolMode.Brush}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -79,10 +88,14 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PhotoFilterVm">
                   <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                          dnd:StudioDragDrop.DragKind="PhotoFilter"
+                          dnd:StudioDragDrop.DragId="{Binding Preset}"
+                          dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                          ToolTip.Tip="Glissez sur la photo ou cliquez"
                           Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyPhotoFilterCommand}"
                           CommandParameter="{Binding Preset}">
                     <StackPanel Spacing="2">
-                      <Border CornerRadius="5" ClipToBounds="True" Height="50" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                      <Border Classes="dragThumb" Height="50">
                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                       </Border>
                       <TextBlock Text="{Binding DisplayName}" FontSize="10" Foreground="#D1D5DB" HorizontalAlignment="Center"/>
@@ -98,14 +111,23 @@
         </ScrollViewer>
       </Border>
 
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
       <!-- Center Interactive Skia Photo Canvas -->
-      <Border Grid.Column="1" Classes="panel" Padding="8">
+      <Border Grid.Column="2" Classes="panel" Padding="8">
         <Grid>
           <ctrl:SkiaViewportControl x:Name="ViewportControl"
                                     EnablePhotoInteraction="{Binding IsPhotoInteractionEnabled}"
                                     IsCropMode="{Binding IsPhotoCropMode}"
                                     ShowSplitComparison="{Binding ShowSplitComparison}"
-                                    SplitPosition="{Binding SplitPosition, Mode=TwoWay}"/>
+                                    SplitPosition="{Binding SplitPosition, Mode=TwoWay}"
+                                    EnableTransformOverlay="{Binding IsPhotoTransformOverlayActive}"
+                                    TransformPosX="{Binding ActiveLayerOffsetX, Mode=OneWay}"
+                                    TransformPosY="{Binding ActiveLayerOffsetY, Mode=OneWay}"
+                                    TransformScaleX="{Binding ActiveLayerScaleX, Mode=OneWay}"
+                                    TransformScaleY="{Binding ActiveLayerScaleY, Mode=OneWay}"
+                                    ProjectWidth="{Binding ProjectWidth}"
+                                    ProjectHeight="{Binding ProjectHeight}"/>
           <Border IsVisible="{Binding IsPhotoBlank}" Background="#D814161D" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10"
                   Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
             <StackPanel Spacing="10" HorizontalAlignment="Center">
@@ -124,8 +146,10 @@
         </Grid>
       </Border>
 
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+
       <!-- Right Layers & Rich Text Inspector -->
-      <Border Grid.Column="2" Classes="panel" Padding="10" Margin="6,0,0,0">
+      <Border Grid.Column="4" Classes="panel" Padding="10">
         <Grid RowDefinitions="Auto,Auto,*,Auto">
           <TextBlock Grid.Row="0" Classes="sectionTitle" Text="CALQUES &amp; MASQUES" Margin="0,0,0,6"/>
 
@@ -144,17 +168,25 @@
             </Button>
           </UniformGrid>
 
-          <ListBox Grid.Row="2" ItemsSource="{Binding PhotoLayers}" Background="#111216" BorderBrush="#262830" BorderThickness="1">
+          <ListBox x:Name="LayersListBox" Grid.Row="2" ItemsSource="{Binding PhotoLayers}" Background="#111216" BorderBrush="#262830" BorderThickness="1">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:PhotoLayerItemVm">
-                <Border Classes="card" Padding="6" Margin="2">
-                  <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Button Grid.Column="0" Classes="tool" Padding="5,3"
+                <Border Classes="card" Padding="6" Margin="2"
+                        DragDrop.AllowDrop="True"
+                        Tag="{Binding Id}"
+                        Loaded="OnLayerCardLoaded"
+                        dnd:StudioDragDrop.DragKind="PhotoLayer"
+                        dnd:StudioDragDrop.DragId="{Binding Id}"
+                        dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                        ToolTip.Tip="Glissez pour réordonner les calques">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                    <ctrl:LucideIcon Grid.Column="0" Icon="grip" Size="13" Brush="#6B7280" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="5,3"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ToggleLayerVisibilityCommand}"
                             CommandParameter="{Binding Id}">
                       <ctrl:LucideIcon Icon="eye" Size="13"/>
                     </Button>
-                    <Button Grid.Column="1" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    <Button Grid.Column="2" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).SelectPhotoLayerCommand}"
                             CommandParameter="{Binding Id}">
                       <StackPanel>
@@ -162,7 +194,7 @@
                         <TextBlock Text="{Binding KindLabel}" FontSize="10" Foreground="#9CA3AF"/>
                       </StackPanel>
                     </Button>
-                    <TextBlock Grid.Column="2" Text="{Binding Opacity, StringFormat='{}{0:P0}'}" FontSize="11" VerticalAlignment="Center" Foreground="#00C6D7"/>
+                    <TextBlock Grid.Column="3" Text="{Binding Opacity, StringFormat='{}{0:P0}'}" FontSize="11" VerticalAlignment="Center" Foreground="#00C6D7"/>
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -170,7 +202,12 @@
           </ListBox>
 
           <StackPanel Grid.Row="3" Spacing="6" Margin="0,8,0,0">
-            <TextBlock Text="{Binding ActiveLayerName, StringFormat='Calque actif : {0}'}" FontWeight="SemiBold" FontSize="12" Foreground="#00C6D7"/>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding ActiveLayerName, StringFormat='Calque actif : {0}'}" FontWeight="SemiBold" FontSize="12" Foreground="#00C6D7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <Button Grid.Column="1" Classes="tool" Padding="6,2" Command="{Binding ResetActiveLayerTransformCommand}" ToolTip.Tip="Réinitialiser position et échelle du calque">
+                <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+              </Button>
+            </Grid>
             <TextBlock Text="{Binding ActiveLayerOpacity, StringFormat='Opacité : {0:P0}'}" FontSize="11"/>
             <Slider Minimum="0" Maximum="1" Value="{Binding ActiveLayerOpacity}"/>
             <Grid ColumnDefinitions="*,Auto">

@@ -26,7 +26,7 @@ public partial class EditWorkspaceView : UserControl
         };
         TimelineControl.ClipMoved += (_, ev) =>
         {
-            if (DataContext is StudioViewModel vm) vm.MoveTimelineClip(ev.ClipId, ev.NewStart);
+            if (DataContext is StudioViewModel vm) vm.MoveTimelineClip(ev.ClipId, ev.NewStart, ev.TargetTrackId);
         };
         TimelineControl.ClipTrimmed += (_, ev) =>
         {
@@ -36,6 +36,38 @@ public partial class EditWorkspaceView : UserControl
         {
             if (DataContext is StudioViewModel vm) vm.SplitTimelineClip(ev.ClipId, ev.SplitSeconds);
         };
+        TimelineControl.AssetDropped += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.HandleTimelineAssetDrop(ev);
+        };
+        TimelineControl.ExternalFilesDropped += async (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm)
+                await vm.HandleTimelineExternalFilesDropAsync(ev.Paths, ev.TargetTrackId, ev.DropSeconds);
+        };
+        TimelineControl.ClipContextActionRequested += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.HandleClipContextAction(ev.ClipId, ev.Action);
+        };
+
+        ViewportControl.TransformChanged += (_, ev) =>
+        {
+            if (DataContext is StudioViewModel vm)
+                vm.CommitViewportClipTransform(ev.PosX, ev.PosY, ev.ScaleX, ev.ScaleY);
+        };
+        ViewportControl.AssetDropped += (_, payload) =>
+        {
+            if (DataContext is StudioViewModel vm) vm.HandleViewportAssetDrop(payload);
+        };
+        ViewportControl.ExternalFilesDropped += async (_, paths) =>
+        {
+            if (DataContext is StudioViewModel vm) await vm.HandleExternalDropAsync(paths);
+        };
+    }
+
+    private void OnResetViewportZoomClick(object? sender, RoutedEventArgs e)
+    {
+        ViewportControl.ResetView();
     }
 
     private async void OnImportMediaFilesClick(object? sender, RoutedEventArgs e)

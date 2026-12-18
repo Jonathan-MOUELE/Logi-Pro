@@ -113,8 +113,8 @@ internal static class PhotoHandlers
         registry.Register(
             "photo.reorder_layer",
             "photo",
-            "Monte ou descend un calque dans la pile (delta +1 = monter au-dessus, -1 = descendre).",
-            """{"type":"object","required":["delta"],"properties":{"layerId":{"type":"string"},"delta":{"type":"integer"}}}""",
+            "Monte ou descend un calque dans la pile (delta +1 = monter au-dessus, -1 = descendre, ou targetIndex absolu).",
+            """{"type":"object","properties":{"layerId":{"type":"string"},"delta":{"type":"integer"},"targetIndex":{"type":"integer"}}}""",
             mutatesState: true,
             (session, args) =>
             {
@@ -123,7 +123,9 @@ internal static class PhotoHandlers
                 string? id = args.GetString("layerId") ?? doc.ActiveLayerId;
                 int idx = doc.Layers.FindIndex(l => l.Id == id);
                 if (idx < 0) return CommandResult.Fail("Calque introuvable.");
-                int newIdx = Math.Clamp(idx + (args.GetInt("delta") ?? 0), 0, doc.Layers.Count - 1);
+                int newIdx = args.GetInt("targetIndex") is { } absIdx
+                    ? Math.Clamp(absIdx, 0, doc.Layers.Count - 1)
+                    : Math.Clamp(idx + (args.GetInt("delta") ?? 0), 0, doc.Layers.Count - 1);
                 if (newIdx != idx)
                 {
                     var item = doc.Layers[idx];

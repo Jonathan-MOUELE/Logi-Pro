@@ -57,4 +57,43 @@ public class CommandBusTests
         Assert.Equal(EffectType.HalationGlow, restored.Timeline.FindClip("clip_01", out _)!.Effects[0].Type);
         Assert.Single(restored.GetActivePhotoDocument()!.GetActiveLayer()!.Strokes);
     }
+
+    [Fact]
+    public void DuplicateAndCrossTrackMoveWorkWithUndo()
+    {
+        var session = new StudioSession(new RenderingExportService());
+        int initialCount = session.Project.Timeline.Tracks.Sum(t => t.Clips.Count);
+
+        var dupRes = session.ExecuteJson("timeline.duplicate_clip", """{"clipId":"clip_01"}""");
+        Assert.True(dupRes.Success, dupRes.Message);
+        Assert.Equal(initialCount + 1, session.Project.Timeline.Tracks.Sum(t => t.Clips.Count));
+
+        string dupId = session.Project.Timeline.SelectedClipId!;
+        var v2 = session.Project.Timeline.Tracks.First(t => t.Id != "track_v1" && t.Kind == OpenCraft.Core.Timeline.TrackKind.Video);
+
+        var moveRes = session.ExecuteJson("timeline.move_clip", $$"""{"clipId":"{{dupId}}","startSeconds":2.5,"targetTrackId":"{{v2.Id}}"}""");
+        Assert.True(moveRes.Success, moveRes.Message);
+        var moved = session.Project.Timeline.FindClip(dupId, out var movedTrack);
+        Assert.NotNull(moved);
+        Assert.Equal(v2.Id, movedTrack!.Id);
+        Assert.Equal(2.5, moved!.StartSeconds, 3);
+
+        Assert.True(session.Undo().Success);
+        session.Project.Timeline.FindClip(dupId, out var restoredTrack);
+        Assert.NotEqual(v2.Id, restoredTrack!.Id);
+    }
+
+    [Fact]
+    public void PhotoLayerReorderByTargetIndexWorks()
+    {
+        var session = new StudioSession(new RenderingExportService());
+        session.ExecuteJson("photo.add_layer", """{"kind":"Raster","name":"LayerA"}""");
+        session.ExecuteJson("photo.add_layer", """{"kind":"Raster","name":"LayerB"}""");
+        var doc = session.Project.GetActivePhotoDocument()!;
+        string topId = doc.Layers[^1].Id;
+
+        var res = session.ExecuteJson("photo.reorder_layer", $$"""{"layerId":"{{topId}}","targetIndex":0}""");
+        Assert.True(res.Success, res.Message);
+        Assert.Equal(topId, doc.Layers[0].Id);
+    }
 }

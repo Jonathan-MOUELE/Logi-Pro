@@ -54,13 +54,18 @@ public sealed class SkiaFrameCompositor
         var mediaMap = project.MediaBin.ToDictionary(m => m.Id, StringComparer.OrdinalIgnoreCase);
         bool anySolo = project.Timeline.Tracks.Any(t => t.Solo && t.Kind != TrackKind.Audio);
 
-        foreach (var track in project.Timeline.Tracks)
-        {
-            if (track.Kind == TrackKind.Audio || !track.Visible || track.Muted)
-                continue;
-            if (anySolo && !track.Solo)
-                continue;
+        var orderedTracks = project.Timeline.Tracks
+            .Where(t => t.Kind != TrackKind.Audio && t.Visible && !t.Muted && (!anySolo || t.Solo))
+            .OrderBy(t => t.Kind switch
+            {
+                TrackKind.Video => 0,
+                TrackKind.Adjustment => 1,
+                TrackKind.Text => 2,
+                _ => 3
+            });
 
+        foreach (var track in orderedTracks)
+        {
             var activeClips = track.Clips
                 .Where(c => timeSeconds >= c.StartSeconds && timeSeconds < c.EndSeconds)
                 .OrderBy(c => c.StartSeconds)
@@ -86,7 +91,11 @@ public sealed class SkiaFrameCompositor
                     TextOverlayRenderer.DrawStyledText(
                         canvas, clip.TextStyle, w, h, localT, clip.DurationSeconds,
                         clip.Transform.PositionX * (w / (float)Math.Max(1, project.Timeline.Width)),
-                        clip.Transform.PositionY * (h / (float)Math.Max(1, project.Timeline.Height)));
+                        clip.Transform.PositionY * (h / (float)Math.Max(1, project.Timeline.Height)),
+                        clip.Transform.ScaleX,
+                        clip.Transform.ScaleY,
+                        clip.Transform.RotationDeg,
+                        clip.Transform.Opacity);
                     continue;
                 }
 
@@ -105,7 +114,7 @@ public sealed class SkiaFrameCompositor
                 using var bgSnapshot = surface.Snapshot();
                 using var transitionFrame = ApplyClipTransitions(gradedFrame, bgSnapshot, clip, track, mediaMap, timeSeconds, localTime, w, h, bypassGrade);
 
-                DrawTransformedClip(canvas, transitionFrame, clip, localTime, w, h);
+                DrawTransformedClip(canvas, transitionFrame, clip, localTime, w, h, project.Timeline.Width, project.Timeline.Height);
             }
         }
 
@@ -547,10 +556,10 @@ public sealed class SkiaFrameCompositor
         return RenderTransitionBlend(input, background, clip.TransitionOut.Type, outProg, w, h);
     }
 
-    private static void DrawTransformedClip(SKCanvas canvas, SKImage frame, TimelineClip clip, double localTime, int w, int h)
+    private static void DrawTransformedClip(SKCanvas canvas, SKImage frame, TimelineClip clip, double localTime, int w, int h, int timelineW, int timelineH)
     {
-        float posX = clip.GetEvaluatedTransformParam("positionX", localTime, clip.Transform.PositionX);
-        float posY = clip.GetEvaluatedTransformParam("positionY", localTime, clip.Transform.PositionY);
+        float posX = clip.GetEvaluatedTransformParam("positionX", localTime, clip.Transform.PositionX) * (w / (float)Math.Max(1, timelineW));
+        float posY = clip.GetEvaluatedTransformParam("positionY", localTime, clip.Transform.PositionY) * (h / (float)Math.Max(1, timelineH));
         float scaleX = clip.GetEvaluatedTransformParam("scaleX", localTime, clip.Transform.ScaleX);
         float scaleY = clip.GetEvaluatedTransformParam("scaleY", localTime, clip.Transform.ScaleY);
         float rot = clip.GetEvaluatedTransformParam("rotationDeg", localTime, clip.Transform.RotationDeg);

@@ -255,12 +255,12 @@
                 <ctrl:LucideIcon Icon="x" Size="16"/>
               </Button>
             </Grid>
-            <TextBlock Text="Espace : Lecture / Pause" FontSize="12.5"/>
-            <TextBlock Text="Flèche Gauche / Droite : Image précédente / suivante" FontSize="12.5"/>
-            <TextBlock Text="V : Outil Sélection • B : Outil Rasoir (Découper)" FontSize="12.5"/>
-            <TextBlock Text="Ctrl / Cmd + Z : Annuler • Ctrl / Cmd + Y : Rétablir" FontSize="12.5"/>
+            <TextBlock Text="Espace : Lecture / Pause • J / K / L : Navette" FontSize="12.5"/>
+            <TextBlock Text="Flèche Gauche / Droite : Image précédente / suivante • Origine : 00:00" FontSize="12.5"/>
+            <TextBlock Text="V : Sélection • B : Rasoir • Ctrl+B : Couper • Ctrl+D : Dupliquer • Suppr : Effacer" FontSize="12.5"/>
+            <TextBlock Text="Ctrl / Cmd + S : Sauvegarder • Ctrl+Z / Ctrl+Y : Annuler / Rétablir" FontSize="12.5"/>
             <TextBlock Text="Ctrl / Cmd + K : Actions rapides / Automatisation" FontSize="12.5"/>
-            <TextBlock Text="Glisser-déposer : Importer vidéos, photos ou musiques directement" FontSize="12.5" Foreground="#00C6D7"/>
+            <TextBlock Text="Glisser-déposer : Fichiers/dossiers Windows, médias, transitions, titres, LUTs et effets directement sur la timeline ou le lecteur" FontSize="12" TextWrapping="Wrap" Foreground="#00C6D7"/>
           </StackPanel>
         </Border>
       </Border>
@@ -299,6 +299,31 @@
             <TextBlock Grid.Row="3" Text="{Binding CommandCount, StringFormat='{}{0} actions automatisables (CLI &amp; MCP).'}"
                        FontSize="11" Foreground="#9CA3AF" Margin="0,8,0,0"/>
           </Grid>
+        </Border>
+      </Border>
+
+      <!-- Floating Cyan Toast Feedback Pill -->
+      <Border IsVisible="{Binding IsToastVisible}" IsHitTestVisible="False" ZIndex="55"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,18,16"
+              Background="#E811222B" BorderBrush="#00C6D7" BorderThickness="1.2" CornerRadius="8" Padding="14,9">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <ctrl:LucideIcon Icon="check" Size="14" Brush="#00E5F5"/>
+          <TextBlock Text="{Binding ToastMessage}" FontSize="12" FontWeight="SemiBold" Foreground="#ECFEFF"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Full-Window External OS Drag & Drop Luminous Overlay -->
+      <Border IsVisible="{Binding IsExternalFileDragActive}" IsHitTestVisible="False" ZIndex="60"
+              Background="#AA0A0E14" Padding="24">
+        <Border Background="#CC0D1D25" BorderBrush="#00E5F5" BorderThickness="2" CornerRadius="14"
+                HorizontalAlignment="Center" VerticalAlignment="Center" Padding="36,28">
+          <StackPanel Spacing="10" HorizontalAlignment="Center">
+            <Border Background="#1800C6D7" BorderBrush="#00C6D7" BorderThickness="1.2" CornerRadius="28" Width="56" Height="56" HorizontalAlignment="Center">
+              <ctrl:LucideIcon Icon="upload" Size="26" Brush="#00E5F5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="Déposez vos fichiers ici" FontSize="18" FontWeight="Bold" Foreground="#F0FDFF" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding ExternalDragHint}" FontSize="12.5" Foreground="#9CE9F3" HorizontalAlignment="Center"/>
+          </StackPanel>
         </Border>
       </Border>
     </Grid>

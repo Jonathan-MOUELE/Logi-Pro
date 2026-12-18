@@ -17,6 +17,7 @@ using OpenCraft.Core.Time;
 using OpenCraft.Core.Timeline;
 using OpenCraft.Core.Workspace;
 using OpenCraft.Desktop.Controls;
+using OpenCraft.Desktop.Services;
 using OpenCraft.Engine;
 using OpenCraft.Engine.Commands;
 using OpenCraft.Rendering;
@@ -226,6 +227,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private readonly SkiaFrameCompositor _compositor = new();
     private readonly DispatcherTimer _playbackTimer;
     private readonly DispatcherTimer _autoSaveTimer;
+    private readonly DispatcherTimer _toastTimer;
     private readonly WebcamCaptureService _webcam = new();
     private readonly OscHardwareBridge _osc = new();
     private readonly RemoteDeckServer _deckServer = new();
@@ -278,6 +280,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showSplitComparison;
     [ObservableProperty] private float _splitPosition = 0.5f;
     [ObservableProperty] private bool _showSafeAreas;
+    [ObservableProperty] private bool _showTransformGizmo = true;
+    [ObservableProperty] private int _projectWidth = 1920;
+    [ObservableProperty] private int _projectHeight = 1080;
+    [ObservableProperty] private string _toastMessage = string.Empty;
+    [ObservableProperty] private bool _isToastVisible;
+    [ObservableProperty] private bool _isExternalFileDragActive;
+    [ObservableProperty] private string _externalDragHint = "Relâchez pour importer vos médias, projets (.ocproj) ou LUTs (.cube)";
     [ObservableProperty] private bool _isCommandPaletteOpen;
     [ObservableProperty] private bool _isSettingsOpen;
     [ObservableProperty] private bool _isShortcutsOpen;
@@ -374,6 +383,11 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _activeLayerName = "";
     [ObservableProperty] private float _activeLayerOpacity = 1f;
     [ObservableProperty] private BlendModeKind _activeLayerBlendMode = BlendModeKind.Normal;
+    [ObservableProperty] private float _activeLayerOffsetX;
+    [ObservableProperty] private float _activeLayerOffsetY;
+    [ObservableProperty] private float _activeLayerScaleX = 1f;
+    [ObservableProperty] private float _activeLayerScaleY = 1f;
+    [ObservableProperty] private float _activeLayerRotation;
     [ObservableProperty] private bool _isTextLayerSelected;
 
     // Color Workspace
@@ -513,7 +527,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public bool IsHardwareSyncWorkspace => ActiveWorkspace == WorkspaceTab.HardwareSync;
     public bool IsExportWorkspace => ActiveWorkspace == WorkspaceTab.Export;
     public bool IsPhotoCropMode => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool == PhotoToolMode.Crop;
-    public bool IsPhotoInteractionEnabled => ActiveWorkspace == WorkspaceTab.Photo;
+    public bool IsPhotoInteractionEnabled => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool != PhotoToolMode.Select;
+    public bool IsPhotoMoveToolActive => PhotoTool == PhotoToolMode.Select;
+    public bool IsPhotoTransformOverlayActive => ActiveWorkspace == WorkspaceTab.Photo && PhotoTool == PhotoToolMode.Select && !IsPhotoBlank;
+    public bool IsEditTransformOverlayActive => ActiveWorkspace == WorkspaceTab.Edit && ShowTransformGizmo && HasSelectedClip;
     public bool IsStudioHeaderVisible => !IsWelcomeHubOpen;
     public string PlayPauseIcon => IsPlaying ? "pause" : "play";
     public bool IsSelectToolActive => TimelineTool == TimelineToolMode.Select;
@@ -591,6 +608,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(15, AutoSaveIntervalSeconds)) };
         _autoSaveTimer.Tick += (_, _) => AutoSaveActiveProject();
         _autoSaveTimer.Start();
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2600) };
+        _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); IsToastVisible = false; };
 
         CommandCount = Session.Registry.GetAllDescriptors().Count;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
@@ -711,6 +731,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsExportWorkspace));
         OnPropertyChanged(nameof(IsPhotoCropMode));
         OnPropertyChanged(nameof(IsPhotoInteractionEnabled));
+        OnPropertyChanged(nameof(IsPhotoTransformOverlayActive));
+        OnPropertyChanged(nameof(IsEditTransformOverlayActive));
 
         if (value == WorkspaceTab.Photo) ColorTargetIndex = 2;
         else if (ColorTargetIndex == 2) ColorTargetIndex = 0;
@@ -742,11 +764,17 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     partial void OnPhotoToolChanged(PhotoToolMode value)
     {
         OnPropertyChanged(nameof(IsPhotoCropMode));
+        OnPropertyChanged(nameof(IsPhotoInteractionEnabled));
+        OnPropertyChanged(nameof(IsPhotoMoveToolActive));
+        OnPropertyChanged(nameof(IsPhotoTransformOverlayActive));
         OnPropertyChanged(nameof(IsBrushToolActive));
         OnPropertyChanged(nameof(IsEraserToolActive));
         OnPropertyChanged(nameof(IsMaskToolActive));
         OnPropertyChanged(nameof(IsCropToolActive));
     }
+    partial void OnShowTransformGizmoChanged(bool value) => OnPropertyChanged(nameof(IsEditTransformOverlayActive));
+    partial void OnHasSelectedClipChanged(bool value) => OnPropertyChanged(nameof(IsEditTransformOverlayActive));
+    partial void OnIsPhotoBlankChanged(bool value) => OnPropertyChanged(nameof(IsPhotoTransformOverlayActive));
     partial void OnShowSplitComparisonChanged(bool value) => RenderCurrentFrame();
     partial void OnSplitPositionChanged(float value) => RenderCurrentFrame();
     partial void OnColorTargetIndexChanged(int value) => SyncColorDeck();
@@ -809,6 +837,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(p.Timeline.PlayheadSeconds, p.Timeline.Fps);
             TotalDurationDisplay = RationalTime.FormatSecondsAsTimecode(p.Timeline.TotalDurationSeconds, p.Timeline.Fps);
             ProjectResolutionLabel = $"{p.Timeline.Width} × {p.Timeline.Height}";
+            ProjectWidth = p.Timeline.Width;
+            ProjectHeight = p.Timeline.Height;
             ProjectFpsLabel = $"{p.Timeline.Fps:F2} fps";
             ProjectRatioTag = MediaFormats.GetRatioTag(p.Timeline.AspectRatio);
             ExportWidth = p.Timeline.Width;
@@ -911,6 +941,11 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                     ActiveLayerName = activeLayer.Name;
                     ActiveLayerOpacity = activeLayer.Opacity;
                     ActiveLayerBlendMode = activeLayer.BlendMode;
+                    ActiveLayerOffsetX = activeLayer.OffsetX;
+                    ActiveLayerOffsetY = activeLayer.OffsetY;
+                    ActiveLayerScaleX = activeLayer.ScaleX;
+                    ActiveLayerScaleY = activeLayer.ScaleY;
+                    ActiveLayerRotation = activeLayer.RotationDeg;
                     IsTextLayerSelected = activeLayer.Kind == PhotoLayerKind.Text;
                     if (IsTextLayerSelected && ActiveWorkspace == WorkspaceTab.Photo)
                     {
@@ -1313,6 +1348,24 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     partial void OnActiveLayerOpacityChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { opacity = value }); }
     partial void OnActiveLayerBlendModeChanged(BlendModeKind value) { if (!_suppressSync) Exec("photo.set_layer_props", new { blendMode = value.ToString() }); }
+    partial void OnActiveLayerOffsetXChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { offsetX = value }); }
+    partial void OnActiveLayerOffsetYChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { offsetY = value }); }
+    partial void OnActiveLayerScaleXChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { scaleX = value }); }
+    partial void OnActiveLayerScaleYChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { scaleY = value }); }
+    partial void OnActiveLayerRotationChanged(float value) { if (!_suppressSync) Exec("photo.set_layer_props", new { rotationDeg = value }); }
+
+    public void ShowToast(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            ToastMessage = message;
+            IsToastVisible = true;
+            _toastTimer.Stop();
+            _toastTimer.Start();
+        });
+    }
 
     partial void OnGradeExposureChanged(float value) { if (!_suppressSync) Exec("color.set_primary", new { target = GetTargetTypeString(), exposure = value }); }
     partial void OnGradeContrastChanged(float value) { if (!_suppressSync) Exec("color.set_primary", new { target = GetTargetTypeString(), contrast = value }); }
@@ -1606,17 +1659,75 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private void DeleteSelectedClip()
     {
         if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
             Exec("timeline.delete_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
+            ShowToast("Clip supprimé");
+        }
+    }
+
+    [RelayCommand]
+    private void DuplicateSelectedClip()
+    {
+        if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
+            Exec("timeline.duplicate_clip", new { clipId = Session.Project.Timeline.SelectedClipId });
+            ShowToast("Clip dupliqué");
+        }
+    }
+
+    [RelayCommand]
+    private void ResetSelectedClipTransform()
+    {
+        if (!string.IsNullOrEmpty(Session.Project.Timeline.SelectedClipId))
+        {
+            Exec("timeline.set_clip_transform", new { positionX = 0f, positionY = 0f, scaleX = 1f, scaleY = 1f, rotationDeg = 0f, opacity = 1f });
+            ShowToast("Transformation réinitialisée");
+        }
+    }
+
+    [RelayCommand]
+    private void ResetActiveLayerTransform()
+    {
+        Exec("photo.set_layer_props", new { offsetX = 0f, offsetY = 0f, scaleX = 1f, scaleY = 1f, rotationDeg = 0f, opacity = 1f });
+        ShowToast("Transformation calque réinitialisée");
     }
 
     [RelayCommand] private void SelectTransitionCategory(string cat) => SelectedTransitionCategory = cat;
     [RelayCommand] private void SelectTextCategory(string cat) => SelectedTextCategory = cat;
     [RelayCommand] private void SelectEffectCategory(string cat) => SelectedEffectCategory = cat;
 
-    [RelayCommand] private void AddMediaToTimeline(string assetId) => Exec("timeline.add_clip", new { assetId });
-    [RelayCommand] private void AddTextTemplate(string presetId) => Exec("timeline.add_text_clip", new { preset = presetId });
-    [RelayCommand] private void ApplyTransitionToSelected(TransitionType type) => Exec("timeline.set_transition", new { edge = "in", type = type.ToString(), durationSeconds = 0.65 });
-    [RelayCommand] private void ApplyMotionPreset(MotionPreset preset) => Exec("timeline.set_motion_preset", new { preset = preset.ToString(), intensity = 0.75f });
+    [RelayCommand]
+    private void AddMediaToTimeline(string assetId)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("timeline.add_clip", new { assetId });
+        ShowToast("Média ajouté à la timeline");
+    }
+
+    [RelayCommand]
+    private void AddTextTemplate(string presetId)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("timeline.add_text_clip", new { preset = presetId });
+        RightInspectorTabIndex = 1;
+        ShowToast("Titre ajouté sur T1");
+    }
+
+    [RelayCommand]
+    private void ApplyTransitionToSelected(TransitionType type)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("timeline.set_transition", new { edge = "in", type = type.ToString(), durationSeconds = 0.65 });
+        ShowToast($"Transition « {type} » appliquée");
+    }
+
+    [RelayCommand]
+    private void ApplyMotionPreset(MotionPreset preset)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("timeline.set_motion_preset", new { preset = preset.ToString(), intensity = 0.75f });
+        ShowToast($"Animation « {preset} » appliquée");
+    }
     [RelayCommand] private void AddProceduralMedia(string preset) => Exec("media.add_procedural", new { preset });
     [RelayCommand] private void AddTimelineTrack(string kind) => Exec("timeline.add_track", new { kind });
 
@@ -1627,7 +1738,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [RelayCommand] private void DeleteActiveLayer() => Exec("photo.delete_layer", new { });
     [RelayCommand] private void ToggleActiveLayerMask() => Exec("photo.toggle_mask", new { });
     [RelayCommand] private void ClearPhotoCrop() => Exec("photo.clear_crop", new { });
-    [RelayCommand] private void ApplyPhotoFilter(PhotoFilterPreset preset) => Exec("photo.apply_filter_preset", new { preset = preset.ToString() });
+    [RelayCommand]
+    private void ApplyPhotoFilter(PhotoFilterPreset preset)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("photo.apply_filter_preset", new { preset = preset.ToString() });
+        ShowToast($"Filtre photo « {preset} » appliqué");
+    }
 
     [RelayCommand]
     private void MoveActiveLayer(object? param)
@@ -1679,7 +1796,13 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     // Color commands
     [RelayCommand] private void ToggleGradeBypass() => Exec("color.toggle_bypass", new { target = GetTargetTypeString() });
     [RelayCommand] private void ResetColorGrade() => Exec("color.reset", new { target = GetTargetTypeString() });
-    [RelayCommand] private void ApplyLutPreset(string lutId) => Exec("color.set_lut", new { target = GetTargetTypeString(), lutId, intensity = LutIntensity });
+    [RelayCommand]
+    private void ApplyLutPreset(string lutId)
+    {
+        if (StudioDragDrop.WasJustDragging) return;
+        Exec("color.set_lut", new { target = GetTargetTypeString(), lutId, intensity = LutIntensity });
+        ShowToast("Filtre LUT 3D appliqué");
+    }
     [RelayCommand] private void ClearLut() => Exec("color.set_lut", new { target = GetTargetTypeString(), lutId = (string?)null });
 
     [RelayCommand]
@@ -1726,8 +1849,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void AddEffect(EffectType type)
     {
+        if (StudioDragDrop.WasJustDragging) return;
         string target = ActiveWorkspace == WorkspaceTab.Photo || ColorTargetIndex == 2 ? "photo" : "clip";
         Exec("effect.add", new { target, effectType = type.ToString() });
+        ShowToast($"Effet GPU « {type} » ajouté");
     }
 
     public void UpdateEffectParam(string effectId, string param, float val)
@@ -1830,9 +1955,267 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     }
 
     public void SelectTimelineClip(string? clipId) => Exec("timeline.select_clip", new { clipId });
-    public void MoveTimelineClip(string clipId, double startSeconds) => Exec("timeline.move_clip", new { clipId, startSeconds });
+
+    public void MoveTimelineClip(string clipId, double startSeconds, string? targetTrackId = null) =>
+        Exec("timeline.move_clip", new { clipId, startSeconds, targetTrackId });
+
     public void TrimTimelineClip(string clipId, double startSeconds, double durationSeconds) => Exec("timeline.trim_clip", new { clipId, startSeconds, durationSeconds });
     public void SplitTimelineClip(string clipId, double splitTimeSeconds) => Exec("timeline.split_clip", new { clipId, splitTimeSeconds });
+
+    public void HandleClipContextAction(string clipId, string action)
+    {
+        SelectTimelineClip(clipId);
+        switch (action)
+        {
+            case "split":
+                SplitSelectedClipAtPlayhead();
+                ShowToast("Clip divisé à la tête de lecture");
+                break;
+            case "duplicate":
+                DuplicateSelectedClip();
+                break;
+            case "reset_transform":
+                ResetSelectedClipTransform();
+                break;
+            case "clear_transitions":
+                Exec("timeline.set_transition", new { clipId, edge = "in", type = "None", durationSeconds = 0.5 });
+                Exec("timeline.set_transition", new { clipId, edge = "out", type = "None", durationSeconds = 0.5 });
+                ShowToast("Transitions effacées");
+                break;
+            case "delete":
+                DeleteSelectedClip();
+                break;
+        }
+    }
+
+    public void CommitViewportClipTransform(float posX, float posY, float scaleX, float scaleY)
+    {
+        if (!HasSelectedClip) return;
+        Exec("timeline.set_clip_transform", new { positionX = posX, positionY = posY, scaleX, scaleY });
+    }
+
+    public void CommitViewportPhotoLayerTransform(float posX, float posY, float scaleX, float scaleY)
+    {
+        Exec("photo.set_layer_props", new { offsetX = posX, offsetY = posY, scaleX, scaleY });
+    }
+
+    public void ReorderPhotoLayerByDrop(string draggedLayerId, string targetLayerId)
+    {
+        if (string.IsNullOrWhiteSpace(draggedLayerId) || string.IsNullOrWhiteSpace(targetLayerId) || draggedLayerId == targetLayerId)
+            return;
+        var doc = Session.Project.GetActivePhotoDocument();
+        if (doc == null) return;
+        int targetIdx = doc.Layers.FindIndex(l => l.Id == targetLayerId);
+        if (targetIdx < 0) return;
+        Exec("photo.reorder_layer", new { layerId = draggedLayerId, targetIndex = targetIdx });
+        ShowToast("Ordre des calques mis à jour");
+    }
+
+    public void HandleTimelineAssetDrop(TimelineAssetDropEventArgs ev)
+    {
+        var payload = ev.Payload;
+        string tc = RationalTime.FormatSecondsAsTimecode(ev.DropSeconds, Session.Project.Timeline.Fps)[3..];
+        switch (payload.Kind)
+        {
+            case StudioDragKind.Media:
+                Exec("timeline.add_clip", new { assetId = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
+                ShowToast($"Clip « {payload.Label} » déposé à {tc}");
+                break;
+            case StudioDragKind.TextPreset:
+                Exec("timeline.add_text_clip", new { preset = payload.Id, trackId = ev.TargetTrackId, startSeconds = ev.DropSeconds });
+                RightInspectorTabIndex = 1;
+                ShowToast($"Titre « {payload.Label} » placé à {tc}");
+                break;
+            case StudioDragKind.Transition:
+            {
+                string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez la transition sur un clip"); return; }
+                SelectTimelineClip(clipId);
+                Exec("timeline.set_transition", new { clipId, edge = ev.TransitionEdge, type = payload.Id, durationSeconds = 0.65 });
+                string edgeLabel = ev.TransitionEdge == "out" ? "sortie" : "entrée";
+                ShowToast($"Transition « {payload.Label} » ({edgeLabel}) appliquée");
+                break;
+            }
+            case StudioDragKind.Lut:
+            {
+                string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
+                if (!string.IsNullOrWhiteSpace(clipId)) SelectTimelineClip(clipId);
+                Exec("color.set_lut", new { target = string.IsNullOrWhiteSpace(clipId) ? "master" : "clip", clipId, lutId = payload.Id, intensity = LutIntensity });
+                ShowToast($"Filtre « {payload.Label} » appliqué");
+                break;
+            }
+            case StudioDragKind.Effect:
+            {
+                string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez l'effet sur un clip"); return; }
+                SelectTimelineClip(clipId);
+                Exec("effect.add", new { target = "clip", clipId, effectType = payload.Id });
+                ShowToast($"Effet « {payload.Label} » ajouté au clip");
+                break;
+            }
+            case StudioDragKind.Motion:
+            {
+                string? clipId = ev.TargetClipId ?? Session.Project.Timeline.SelectedClipId;
+                if (string.IsNullOrWhiteSpace(clipId)) { ShowToast("Déposez l'animation sur un clip"); return; }
+                SelectTimelineClip(clipId);
+                Exec("timeline.set_motion_preset", new { clipId, preset = payload.Id, intensity = 0.75f });
+                ShowToast($"Animation « {payload.Label} » appliquée");
+                break;
+            }
+        }
+    }
+
+    public void HandleViewportAssetDrop(StudioDragPayload payload)
+    {
+        if (ActiveWorkspace == WorkspaceTab.Photo)
+        {
+            if (payload.Kind == StudioDragKind.PhotoFilter && Enum.TryParse<PhotoFilterPreset>(payload.Id, true, out var pf))
+            {
+                Exec("photo.apply_filter_preset", new { preset = pf.ToString() });
+                ShowToast($"Filtre photo « {payload.Label} » appliqué");
+            }
+            else if (payload.Kind == StudioDragKind.Lut)
+            {
+                Exec("color.set_lut", new { target = "photo", lutId = payload.Id, intensity = LutIntensity });
+                ShowToast($"LUT « {payload.Label} » appliquée à la photo");
+            }
+            else if (payload.Kind == StudioDragKind.Effect)
+            {
+                Exec("effect.add", new { target = "photo", effectType = payload.Id });
+                ShowToast($"Effet GPU « {payload.Label} » appliqué à la photo");
+            }
+            return;
+        }
+
+        double playhead = Session.Project.Timeline.PlayheadSeconds;
+        HandleTimelineAssetDrop(new TimelineAssetDropEventArgs(payload, null, Session.Project.Timeline.SelectedClipId, playhead, "in"));
+    }
+
+    public async Task HandleTimelineExternalFilesDropAsync(IReadOnlyList<string> paths, string? targetTrackId, double dropSeconds)
+    {
+        var files = ExpandDroppedPaths(paths);
+        double cursorSec = Math.Max(0, dropSeconds);
+        int placed = 0;
+
+        foreach (string file in files)
+        {
+            if (await TryHandleSpecialFileDropAsync(file)) continue;
+            var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: false);
+            if (added != null)
+            {
+                string? resolvedTrackId = ResolveCompatibleTrackId(targetTrackId, added.Kind);
+                Exec("timeline.add_clip", new { assetId = added.Id, trackId = resolvedTrackId, startSeconds = cursorSec });
+                cursorSec += Math.Max(0.5, added.DurationSeconds);
+                placed++;
+            }
+        }
+
+        if (placed > 0)
+        {
+            IsWelcomeHubOpen = false;
+            ShowToast(placed == 1 ? "Média importé et déposé sur la timeline" : $"{placed} médias déposés sur la timeline");
+        }
+    }
+
+    public async Task HandleExternalDropAsync(IReadOnlyList<string> paths)
+    {
+        var files = ExpandDroppedPaths(paths);
+        int imported = 0;
+
+        foreach (string file in files)
+        {
+            if (await TryHandleSpecialFileDropAsync(file)) continue;
+
+            if (ActiveWorkspace == WorkspaceTab.Photo && !IsWelcomeHubOpen)
+            {
+                var kind = MediaFormats.InferMediaKind(file);
+                if (kind == MediaKind.Image)
+                {
+                    OpenPhotoImageFile(file);
+                    imported++;
+                    continue;
+                }
+            }
+
+            var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: true);
+            if (added != null) imported++;
+        }
+
+        if (imported > 0)
+        {
+            IsWelcomeHubOpen = false;
+            ShowToast(imported == 1 ? $"« {Path.GetFileName(files[0])} » importé" : $"{imported} fichiers importés");
+        }
+    }
+
+    private static List<string> ExpandDroppedPaths(IReadOnlyList<string> paths)
+    {
+        var result = new List<string>();
+        foreach (string p in paths)
+        {
+            if (File.Exists(p))
+            {
+                result.Add(p);
+            }
+            else if (Directory.Exists(p))
+            {
+                foreach (string f in Directory.EnumerateFiles(p, "*.*", SearchOption.AllDirectories))
+                {
+                    var kind = MediaFormats.InferMediaKind(f);
+                    string ext = Path.GetExtension(f).ToLowerInvariant();
+                    if (kind is MediaKind.Video or MediaKind.Image or MediaKind.Audio || ext is ".ocproj" or ".cube" or ".srt" or ".sksl")
+                        result.Add(f);
+                }
+            }
+        }
+        return result;
+    }
+
+    private Task<bool> TryHandleSpecialFileDropAsync(string file)
+    {
+        string ext = Path.GetExtension(file).ToLowerInvariant();
+        if (ext == ".ocproj")
+        {
+            OpenProjectFile(file);
+            ShowToast($"Projet « {Path.GetFileNameWithoutExtension(file)} » ouvert");
+            return Task.FromResult(true);
+        }
+        if (ext == ".cube")
+        {
+            LoadCubeLutFile(file);
+            ShowToast($"LUT .cube « {Path.GetFileName(file)} » appliquée");
+            return Task.FromResult(true);
+        }
+        if (ext == ".srt")
+        {
+            ImportInterchange("srt", file);
+            IsWelcomeHubOpen = false;
+            ShowToast($"Sous-titres « {Path.GetFileName(file)} » importés");
+            return Task.FromResult(true);
+        }
+        if (ext == ".sksl")
+        {
+            string dstDir = Path.Combine(PresetsFolder, "Transitions");
+            Directory.CreateDirectory(dstDir);
+            File.Copy(file, Path.Combine(dstDir, Path.GetFileName(file)), overwrite: true);
+            GlTransitionsSksl.LoadCustomTransitionsFromDirectory(dstDir);
+            ShowToast($"Shader transition « {Path.GetFileName(file)} » chargé");
+            return Task.FromResult(true);
+        }
+        return Task.FromResult(false);
+    }
+
+    private string? ResolveCompatibleTrackId(string? requestedTrackId, MediaKind kind)
+    {
+        var tracks = Session.Project.Timeline.Tracks;
+        var wanted = kind == MediaKind.Audio ? TrackKind.Audio : TrackKind.Video;
+        if (!string.IsNullOrWhiteSpace(requestedTrackId))
+        {
+            var req = tracks.FirstOrDefault(t => t.Id == requestedTrackId);
+            if (req != null && req.Kind == wanted) return req.Id;
+        }
+        return tracks.FirstOrDefault(t => t.Kind == wanted)?.Id;
+    }
 
     // Export commands
     [RelayCommand]
@@ -1930,7 +2313,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    public async Task ImportMediaFileAsync(string path)
+    public Task ImportMediaFileAsync(string path) => ImportMediaFileCoreAsync(path, autoPlaceIfEmpty: true);
+
+    private async Task<MediaAsset?> ImportMediaFileCoreAsync(string path, bool autoPlaceIfEmpty)
     {
         if (string.IsNullOrWhiteSpace(Session.Project.FilePath))
         {
@@ -1967,14 +2352,12 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             hasAudio = probe.HasAudio
         });
 
-        // Auto-place first imported clip on timeline so user immediately sees their footage in Player
-        if (wasTimelineEmpty && Session.Project.MediaBin.Count > beforeCount)
-        {
-            var added = Session.Project.MediaBin[^1];
+        MediaAsset? added = Session.Project.MediaBin.Count > beforeCount ? Session.Project.MediaBin[^1] : null;
+        if (autoPlaceIfEmpty && wasTimelineEmpty && added != null)
             Exec("timeline.add_clip", new { assetId = added.Id, startSeconds = 0.0 });
-        }
 
         IsWelcomeHubOpen = false;
+        return added;
     }
 
     // Hardware Sync & Pro Interchange
@@ -2216,6 +2599,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         _disposed = true;
         _playbackTimer.Stop();
         _autoSaveTimer.Stop();
+        _toastTimer.Stop();
         _osc.Dispose();
         _deckServer.Dispose();
         _midi.Dispose();

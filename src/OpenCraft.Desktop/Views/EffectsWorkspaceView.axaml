@@ -2,11 +2,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.EffectsWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Grid ColumnDefinitions="340,*,355" Margin="6">
-    <!-- Left: Categorized Effects Thumbnail Gallery -->
-    <Border Grid.Column="0" Classes="panel" Padding="10" Margin="0,0,6,0">
+  <Grid ColumnDefinitions="340,5,*,5,355" Margin="6">
+    <!-- Left: Categorized Draggable Effects Thumbnail Gallery -->
+    <Border Grid.Column="0" Classes="panel" Padding="10">
       <Grid RowDefinitions="Auto,Auto,*">
         <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS VISUELS &amp; FOND VERT" Margin="0,0,0,8"/>
         <WrapPanel Grid.Row="1" Margin="0,0,0,8">
@@ -31,10 +32,14 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:EffectCatalogItemVm">
                 <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="4"
+                        dnd:StudioDragDrop.DragKind="Effect"
+                        dnd:StudioDragDrop.DragId="{Binding Type}"
+                        dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                        ToolTip.Tip="Glissez vers le lecteur ou cliquez pour appliquer"
                         Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
                         CommandParameter="{Binding Type}">
                   <StackPanel Spacing="3">
-                    <Border CornerRadius="6" ClipToBounds="True" Height="74" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                    <Border Classes="dragThumb" Height="74">
                       <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                     </Border>
                     <TextBlock Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" Foreground="#E5E7EB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
@@ -47,8 +52,10 @@
       </Grid>
     </Border>
 
+    <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
     <!-- Center: Live FX Viewport -->
-    <Border Grid.Column="1" Classes="panel" Padding="8">
+    <Border Grid.Column="2" Classes="panel" Padding="8">
       <Grid RowDefinitions="*,36">
         <ctrl:SkiaViewportControl x:Name="ViewportControl"
                                   Grid.Row="0"
@@ -66,8 +73,10 @@
       </Grid>
     </Border>
 
+    <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+
     <!-- Right: Active Effect Stack -->
-    <Border Grid.Column="2" Classes="panel" Padding="10" Margin="6,0,0,0">
+    <Border Grid.Column="4" Classes="panel" Padding="10">
       <Grid RowDefinitions="Auto,*">
         <TextBlock Grid.Row="0" Classes="sectionTitle" Text="EFFETS APPLIQUÉS &amp; CLÉS" Margin="0,0,0,8"/>
         <Grid Grid.Row="1">

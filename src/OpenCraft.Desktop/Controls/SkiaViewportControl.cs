@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using OpenCraft.Desktop.Services;
 using SkiaSharp;
 
 namespace OpenCraft.Desktop.Controls;
@@ -22,9 +23,18 @@ public sealed class ViewportCropEventArgs(float x, float y, float width, float h
     public float Height { get; } = height;
 }
 
+public sealed class ViewportTransformEventArgs(float posX, float posY, float scaleX, float scaleY) : EventArgs
+{
+    public float PosX { get; } = posX;
+    public float PosY { get; } = posY;
+    public float ScaleX { get; } = scaleX;
+    public float ScaleY { get; } = scaleY;
+}
+
 /// <summary>
-/// Hardware-accelerated Skia image viewport supporting zoom/pan, A/B split wipe comparison, safe-area overlays,
-/// and interactive Photo brush/crop pointer capture.
+/// Hardware-accelerated Skia viewport supporting zoom/pan, A/B split wipe comparison, safe-area guides,
+/// interactive on-canvas Transform Gizmo (drag to move, drag corners to scale), Photo brush/crop tools,
+/// and direct OS + in-app Drag & Drop with luminous drop overlay feedback.
 /// </summary>
 public sealed class SkiaViewportControl : Control
 {
@@ -34,6 +44,23 @@ public sealed class SkiaViewportControl : Control
     private bool _draggingSplit;
     private bool _drawingStroke;
     private bool _drawingCrop;
+    private bool _panning;
+    private Point _panStart;
+    private float _panX;
+    private float _panY;
+
+    // On-canvas transform gizmo drag state
+    private enum TransformHandle { None, Move, TopLeft, TopRight, BottomLeft, BottomRight }
+    private TransformHandle _activeHandle = TransformHandle.None;
+    private Point _transformStartPt;
+    private float _origPosX;
+    private float _origPosY;
+    private float _origScaleX;
+    private float _origScaleY;
+
+    // Drag & Drop hover label
+    private string? _dropOverlayLabel;
+
     private readonly List<(float X, float Y)> _activeStrokePoints = [];
     private SKPoint _cropStart;
     private SKPoint _cropEnd;
@@ -52,6 +79,30 @@ public sealed class SkiaViewportControl : Control
 
     public static readonly StyledProperty<bool> IsCropModeProperty =
         AvaloniaProperty.Register<SkiaViewportControl, bool>(nameof(IsCropMode));
+
+    public static readonly StyledProperty<bool> EnableTransformOverlayProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, bool>(nameof(EnableTransformOverlay));
+
+    public static readonly StyledProperty<float> TransformPosXProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformPosX));
+
+    public static readonly StyledProperty<float> TransformPosYProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformPosY));
+
+    public static readonly StyledProperty<float> TransformScaleXProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformScaleX), 1f);
+
+    public static readonly StyledProperty<float> TransformScaleYProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, float>(nameof(TransformScaleY), 1f);
+
+    public static readonly StyledProperty<int> ProjectWidthProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, int>(nameof(ProjectWidth), 1920);
+
+    public static readonly StyledProperty<int> ProjectHeightProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, int>(nameof(ProjectHeight), 1080);
+
+    public static readonly StyledProperty<double> ViewportZoomProperty =
+        AvaloniaProperty.Register<SkiaViewportControl, double>(nameof(ViewportZoom), 1.0);
 
     public bool ShowSplitComparison
     {
@@ -83,18 +134,90 @@ public sealed class SkiaViewportControl : Control
         set => SetValue(IsCropModeProperty, value);
     }
 
+    public bool EnableTransformOverlay
+    {
+        get => GetValue(EnableTransformOverlayProperty);
+        set => SetValue(EnableTransformOverlayProperty, value);
+    }
+
+    public float TransformPosX
+    {
+        get => GetValue(TransformPosXProperty);
+        set => SetValue(TransformPosXProperty, value);
+    }
+
+    public float TransformPosY
+    {
+        get => GetValue(TransformPosYProperty);
+        set => SetValue(TransformPosYProperty, value);
+    }
+
+    public float TransformScaleX
+    {
+        get => GetValue(TransformScaleXProperty);
+        set => SetValue(TransformScaleXProperty, value);
+    }
+
+    public float TransformScaleY
+    {
+        get => GetValue(TransformScaleYProperty);
+        set => SetValue(TransformScaleYProperty, value);
+    }
+
+    public int ProjectWidth
+    {
+        get => GetValue(ProjectWidthProperty);
+        set => SetValue(ProjectWidthProperty, value);
+    }
+
+    public int ProjectHeight
+    {
+        get => GetValue(ProjectHeightProperty);
+        set => SetValue(ProjectHeightProperty, value);
+    }
+
+    public double ViewportZoom
+    {
+        get => GetValue(ViewportZoomProperty);
+        set => SetValue(ViewportZoomProperty, Math.Clamp(value, 0.25, 4.0));
+    }
+
     public event EventHandler<float>? SplitPositionChanged;
     public event EventHandler<ViewportStrokeEventArgs>? StrokeCompleted;
     public event EventHandler<ViewportCropEventArgs>? CropCompleted;
+    public event EventHandler<ViewportTransformEventArgs>? TransformChanged;
+    public event EventHandler<StudioDragPayload>? AssetDropped;
+    public event EventHandler<IReadOnlyList<string>>? ExternalFilesDropped;
 
     static SkiaViewportControl()
     {
-        AffectsRender<SkiaViewportControl>(ShowSplitComparisonProperty, SplitPositionProperty, ShowSafeAreasProperty);
+        AffectsRender<SkiaViewportControl>(
+            ShowSplitComparisonProperty,
+            SplitPositionProperty,
+            ShowSafeAreasProperty,
+            EnableTransformOverlayProperty,
+            TransformPosXProperty,
+            TransformPosYProperty,
+            TransformScaleXProperty,
+            TransformScaleYProperty,
+            ViewportZoomProperty);
     }
 
     public SkiaViewportControl()
     {
         ClipToBounds = true;
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnViewportDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnViewportDragLeave);
+        AddHandler(DragDrop.DropEvent, OnViewportDrop);
+    }
+
+    public void ResetView()
+    {
+        ViewportZoom = 1.0;
+        _panX = 0;
+        _panY = 0;
+        InvalidateVisual();
     }
 
     public void SetFrame(SKImage? image)
@@ -115,11 +238,125 @@ public sealed class SkiaViewportControl : Control
         InvalidateVisual();
     }
 
+    private void OnViewportDragOver(object? sender, DragEventArgs e)
+    {
+        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
+        if (payload != null && payload.Kind != StudioDragKind.PhotoLayer)
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            _dropOverlayLabel = payload.Kind switch
+            {
+                StudioDragKind.Lut => $"Appliquer filtre : {payload.Label}",
+                StudioDragKind.Effect => $"Ajouter effet GPU : {payload.Label}",
+                StudioDragKind.Transition => $"Appliquer transition : {payload.Label}",
+                StudioDragKind.Motion => $"Appliquer animation : {payload.Label}",
+                StudioDragKind.TextPreset => $"Ajouter titre : {payload.Label}",
+                StudioDragKind.PhotoFilter => $"Appliquer filtre photo : {payload.Label}",
+                _ => $"Déposer : {payload.Label}"
+            };
+            InvalidateVisual();
+            return;
+        }
+
+        if (StudioDragDrop.HasExternalFiles(e.DataTransfer))
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
+            _dropOverlayLabel = paths.Count == 1
+                ? $"Importer : {Path.GetFileName(paths[0])}"
+                : $"Importer {paths.Count} éléments";
+            InvalidateVisual();
+            return;
+        }
+
+        e.DragEffects = DragDropEffects.None;
+    }
+
+    private void OnViewportDragLeave(object? sender, DragEventArgs e)
+    {
+        _dropOverlayLabel = null;
+        InvalidateVisual();
+    }
+
+    private void OnViewportDrop(object? sender, DragEventArgs e)
+    {
+        _dropOverlayLabel = null;
+        InvalidateVisual();
+
+        var payload = StudioDragDrop.TryGetPayload(e.DataTransfer);
+        if (payload != null && payload.Kind != StudioDragKind.PhotoLayer)
+        {
+            e.Handled = true;
+            AssetDropped?.Invoke(this, payload);
+            return;
+        }
+
+        var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
+        if (paths.Count > 0)
+        {
+            e.Handled = true;
+            ExternalFilesDropped?.Invoke(this, paths);
+        }
+    }
+
+    private SKRect ComputeTransformGizmoRect()
+    {
+        float pw = Math.Max(1f, ProjectWidth);
+        float ph = Math.Max(1f, ProjectHeight);
+        float rx = _lastDrawRect.Width / pw;
+        float ry = _lastDrawRect.Height / ph;
+        float cx = _lastDrawRect.MidX + TransformPosX * rx;
+        float cy = _lastDrawRect.MidY + TransformPosY * ry;
+        float bw = Math.Max(24f, _lastDrawRect.Width * Math.Clamp(TransformScaleX, 0.05f, 5f));
+        float bh = Math.Max(24f, _lastDrawRect.Height * Math.Clamp(TransformScaleY, 0.05f, 5f));
+        return SKRect.Create(cx - bw * 0.5f, cy - bh * 0.5f, bw, bh);
+    }
+
+    private TransformHandle HitTestTransformHandle(Point pos)
+    {
+        if (!EnableTransformOverlay || _lastDrawRect.Width < 20) return TransformHandle.None;
+        var r = ComputeTransformGizmoRect();
+        const float tol = 11f;
+        if (Dist(pos, r.Left, r.Top) <= tol) return TransformHandle.TopLeft;
+        if (Dist(pos, r.Right, r.Top) <= tol) return TransformHandle.TopRight;
+        if (Dist(pos, r.Left, r.Bottom) <= tol) return TransformHandle.BottomLeft;
+        if (Dist(pos, r.Right, r.Bottom) <= tol) return TransformHandle.BottomRight;
+        if (pos.X >= r.Left && pos.X <= r.Right && pos.Y >= r.Top && pos.Y <= r.Bottom)
+            return TransformHandle.Move;
+        return TransformHandle.None;
+    }
+
+    private static float Dist(Point p, float x, float y) =>
+        MathF.Sqrt((float)((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y)));
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            double factor = e.Delta.Y > 0 ? 1.15 : 0.87;
+            ViewportZoom = Math.Clamp(ViewportZoom * factor, 0.25, 4.0);
+            if (Math.Abs(ViewportZoom - 1.0) < 0.06) { ViewportZoom = 1.0; _panX = 0; _panY = 0; }
+            InvalidateVisual();
+            e.Handled = true;
+        }
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         var pos = e.GetPosition(this);
         var pt = e.GetCurrentPoint(this);
+
+        if (pt.Properties.IsMiddleButtonPressed)
+        {
+            _panning = true;
+            _panStart = pos;
+            e.Pointer.Capture(this);
+            return;
+        }
 
         if (ShowSplitComparison && _lastDrawRect.Width > 20)
         {
@@ -127,6 +364,22 @@ public sealed class SkiaViewportControl : Control
             if (Math.Abs(pos.X - splitPx) <= 14)
             {
                 _draggingSplit = true;
+                e.Pointer.Capture(this);
+                return;
+            }
+        }
+
+        if (EnableTransformOverlay && !EnablePhotoInteraction && pt.Properties.IsLeftButtonPressed && _lastDrawRect.Width > 20)
+        {
+            var handle = HitTestTransformHandle(pos);
+            if (handle != TransformHandle.None)
+            {
+                _activeHandle = handle;
+                _transformStartPt = pos;
+                _origPosX = TransformPosX;
+                _origPosY = TransformPosY;
+                _origScaleX = TransformScaleX;
+                _origScaleY = TransformScaleY;
                 e.Pointer.Capture(this);
                 return;
             }
@@ -159,11 +412,54 @@ public sealed class SkiaViewportControl : Control
         base.OnPointerMoved(e);
         var pos = e.GetPosition(this);
 
+        if (_panning)
+        {
+            _panX += (float)(pos.X - _panStart.X);
+            _panY += (float)(pos.Y - _panStart.Y);
+            _panStart = pos;
+            InvalidateVisual();
+            return;
+        }
+
         if (_draggingSplit && _lastDrawRect.Width > 10)
         {
             float norm = Math.Clamp((float)(pos.X - _lastDrawRect.Left) / _lastDrawRect.Width, 0.03f, 0.97f);
             SplitPosition = norm;
             SplitPositionChanged?.Invoke(this, norm);
+            InvalidateVisual();
+            return;
+        }
+
+        if (_activeHandle != TransformHandle.None && _lastDrawRect.Width > 10)
+        {
+            float pw = Math.Max(1f, ProjectWidth);
+            float ph = Math.Max(1f, ProjectHeight);
+            float dxProj = (float)(pos.X - _transformStartPt.X) * (pw / _lastDrawRect.Width);
+            float dyProj = (float)(pos.Y - _transformStartPt.Y) * (ph / _lastDrawRect.Height);
+
+            if (_activeHandle == TransformHandle.Move)
+            {
+                float nx = Math.Clamp(_origPosX + dxProj, -pw, pw);
+                float ny = Math.Clamp(_origPosY + dyProj, -ph, ph);
+                // Snap subtly to dead center (0,0)
+                if (MathF.Abs(nx) < 12f) nx = 0f;
+                if (MathF.Abs(ny) < 12f) ny = 0f;
+                TransformPosX = nx;
+                TransformPosY = ny;
+                TransformChanged?.Invoke(this, new ViewportTransformEventArgs(nx, ny, TransformScaleX, TransformScaleY));
+            }
+            else
+            {
+                float signX = _activeHandle is TransformHandle.TopRight or TransformHandle.BottomRight ? 1f : -1f;
+                float signY = _activeHandle is TransformHandle.BottomLeft or TransformHandle.BottomRight ? 1f : -1f;
+                float delta = (dxProj * signX / pw + dyProj * signY / ph);
+                float ratio = Math.Clamp(1f + delta * 1.4f, 0.1f, 3.0f);
+                float nsx = Math.Clamp(_origScaleX * ratio, 0.1f, 3.0f);
+                float nsy = Math.Clamp(_origScaleY * ratio, 0.1f, 3.0f);
+                TransformScaleX = nsx;
+                TransformScaleY = nsy;
+                TransformChanged?.Invoke(this, new ViewportTransformEventArgs(TransformPosX, TransformPosY, nsx, nsy));
+            }
             InvalidateVisual();
             return;
         }
@@ -180,15 +476,47 @@ public sealed class SkiaViewportControl : Control
             var imgPt = ScreenToImage(pos);
             _activeStrokePoints.Add((imgPt.X, imgPt.Y));
             InvalidateVisual();
+            return;
+        }
+
+        // Dynamic hover cursors
+        if (EnableTransformOverlay && !EnablePhotoInteraction)
+        {
+            var h = HitTestTransformHandle(pos);
+            Cursor = h switch
+            {
+                TransformHandle.TopLeft or TransformHandle.BottomRight => new Cursor(StandardCursorType.TopLeftCorner),
+                TransformHandle.TopRight or TransformHandle.BottomLeft => new Cursor(StandardCursorType.TopRightCorner),
+                TransformHandle.Move => new Cursor(StandardCursorType.SizeAll),
+                _ => Cursor.Default
+            };
+        }
+        else if (EnablePhotoInteraction)
+        {
+            Cursor = new Cursor(StandardCursorType.Cross);
+        }
+        else
+        {
+            Cursor = Cursor.Default;
         }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_draggingSplit)
+        if (_panning)
+        {
+            _panning = false;
+            e.Pointer.Capture(null);
+        }
+        else if (_draggingSplit)
         {
             _draggingSplit = false;
+            e.Pointer.Capture(null);
+        }
+        else if (_activeHandle != TransformHandle.None)
+        {
+            _activeHandle = TransformHandle.None;
             e.Pointer.Capture(null);
         }
         else if (_drawingCrop)
@@ -245,13 +573,18 @@ public sealed class SkiaViewportControl : Control
             float pad = 10f;
             float availW = Math.Max(1f, (float)bounds.Width - pad * 2f);
             float availH = Math.Max(1f, (float)bounds.Height - pad * 2f);
-            float scale = Math.Min(availW / imgW, availH / imgH);
+            float baseScale = Math.Min(availW / imgW, availH / imgH);
+            float scale = baseScale * (float)ViewportZoom;
             float dw = imgW * scale;
             float dh = imgH * scale;
-            float dx = ((float)bounds.Width - dw) * 0.5f;
-            float dy = ((float)bounds.Height - dh) * 0.5f;
+            float dx = ((float)bounds.Width - dw) * 0.5f + _panX;
+            float dy = ((float)bounds.Height - dh) * 0.5f + _panY;
             _lastDrawRect = SKRect.Create(dx, dy, dw, dh);
         }
+
+        SKRect? gizmo = (EnableTransformOverlay && !EnablePhotoInteraction && _lastDrawRect.Width > 20)
+            ? ComputeTransformGizmoRect()
+            : null;
 
         context.Custom(new ViewportDrawOp(
             this,
@@ -264,7 +597,9 @@ public sealed class SkiaViewportControl : Control
                 Math.Min(_cropStart.X, _cropEnd.X),
                 Math.Min(_cropStart.Y, _cropEnd.Y),
                 Math.Abs(_cropEnd.X - _cropStart.X),
-                Math.Abs(_cropEnd.Y - _cropStart.Y)) : null));
+                Math.Abs(_cropEnd.Y - _cropStart.Y)) : null,
+            gizmo,
+            _dropOverlayLabel));
     }
 
     private sealed class ViewportDrawOp(
@@ -274,14 +609,13 @@ public sealed class SkiaViewportControl : Control
         bool showSafeAreas,
         bool showCheckerboard,
         List<(float X, float Y)>? liveStroke,
-        SKRect? liveCrop) : ICustomDrawOperation
+        SKRect? liveCrop,
+        SKRect? transformGizmo,
+        string? dropOverlayLabel) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
-
         public void Dispose() { }
-
         public bool HitTest(Point p) => bounds.Contains(p);
-
         public bool Equals(ICustomDrawOperation? other) => false;
 
         public void Render(ImmediateDrawingContext context)
@@ -319,8 +653,8 @@ public sealed class SkiaViewportControl : Control
                     }
                     else
                     {
-                        using var checkA = new SKPaint { Color = new SKColor(14, 16, 21) };
-                        canvas.DrawRect(drawRect, checkA);
+                        using var frameBg = new SKPaint { Color = new SKColor(14, 16, 21) };
+                        canvas.DrawRect(drawRect, frameBg);
                     }
 
                     canvas.DrawImage(image, drawRect, new SKSamplingOptions(SKFilterMode.Linear));
@@ -380,6 +714,41 @@ public sealed class SkiaViewportControl : Control
                             drawRect.Height * 0.80f), safePaint);
                     }
 
+                    // On-canvas interactive Transform Gizmo (CapCut / Premiere style)
+                    if (transformGizmo is { Width: > 10, Height: > 10 } gz)
+                    {
+                        using var boxStroke = new SKPaint
+                        {
+                            Color = new SKColor(0, 216, 236, 215),
+                            Style = SKPaintStyle.Stroke,
+                            StrokeWidth = 1.5f,
+                            IsAntialias = true
+                        };
+                        canvas.DrawRect(gz, boxStroke);
+
+                        // Center crosshair anchor
+                        using var anchorPaint = new SKPaint { Color = new SKColor(0, 216, 236, 175), StrokeWidth = 1.2f, IsAntialias = true };
+                        canvas.DrawLine(gz.MidX - 6, gz.MidY, gz.MidX + 6, gz.MidY, anchorPaint);
+                        canvas.DrawLine(gz.MidX, gz.MidY - 6, gz.MidX, gz.MidY + 6, anchorPaint);
+
+                        // 4 corner resize handles
+                        using var handleFill = new SKPaint { Color = SKColors.White, IsAntialias = true };
+                        using var handleBorder = new SKPaint { Color = new SKColor(0, 198, 215), Style = SKPaintStyle.Stroke, StrokeWidth = 1.8f, IsAntialias = true };
+                        SKPoint[] corners =
+                        [
+                            new(gz.Left, gz.Top),
+                            new(gz.Right, gz.Top),
+                            new(gz.Left, gz.Bottom),
+                            new(gz.Right, gz.Bottom)
+                        ];
+                        foreach (var c in corners)
+                        {
+                            var hr = SKRect.Create(c.X - 5, c.Y - 5, 10, 10);
+                            canvas.DrawRoundRect(hr, 2.5f, 2.5f, handleFill);
+                            canvas.DrawRoundRect(hr, 2.5f, 2.5f, handleBorder);
+                        }
+                    }
+
                     using var border = new SKPaint
                     {
                         Color = new SKColor(42, 46, 58),
@@ -388,6 +757,33 @@ public sealed class SkiaViewportControl : Control
                     };
                     canvas.DrawRect(drawRect, border);
                 }
+            }
+
+            // Luminous Drag & Drop Overlay inside Viewport
+            if (!string.IsNullOrWhiteSpace(dropOverlayLabel))
+            {
+                var r = SKRect.Create(8, 8, Math.Max(10, (float)bounds.Width - 16), Math.Max(10, (float)bounds.Height - 16));
+                using var tint = new SKPaint { Color = new SKColor(0, 198, 215, 36), IsAntialias = true };
+                using var dash = new SKPaint
+                {
+                    Color = new SKColor(0, 224, 244),
+                    Style = SKPaintStyle.Stroke,
+                    StrokeWidth = 2.4f,
+                    IsAntialias = true,
+                    PathEffect = SKPathEffect.CreateDash([8f, 5f], 0)
+                };
+                canvas.DrawRoundRect(r, 10, 10, tint);
+                canvas.DrawRoundRect(r, 10, 10, dash);
+
+                using var pillBg = new SKPaint { Color = new SKColor(12, 24, 32, 235), IsAntialias = true };
+                using var font = new SKFont(SKTypeface.Default, 13f);
+                using var txtPaint = new SKPaint { Color = new SKColor(225, 250, 255), IsAntialias = true };
+                float tw = font.MeasureText(dropOverlayLabel);
+                var pill = SKRect.Create(r.MidX - tw * 0.5f - 18, r.MidY - 18, tw + 36, 36);
+                using var pillBorder = new SKPaint { Color = new SKColor(0, 198, 215), Style = SKPaintStyle.Stroke, StrokeWidth = 1.4f, IsAntialias = true };
+                canvas.DrawRoundRect(pill, 8, 8, pillBg);
+                canvas.DrawRoundRect(pill, 8, 8, pillBorder);
+                canvas.DrawText(dropOverlayLabel, r.MidX - tw * 0.5f, r.MidY + 5, font, txtPaint);
             }
 
             canvas.Restore();

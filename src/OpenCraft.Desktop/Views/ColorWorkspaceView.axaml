@@ -2,12 +2,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.ColorWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Grid RowDefinitions="*,320" Margin="6">
+  <Grid RowDefinitions="*,5,320" Margin="6">
     <!-- Top Row: Live Skia Viewport | Live Video Scopes -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,440" Margin="0,0,0,6">
-      <Border Grid.Column="0" Classes="panel" Padding="8" Margin="0,0,6,0">
+    <Grid Grid.Row="0" ColumnDefinitions="*,5,440">
+      <Border Grid.Column="0" Classes="panel" Padding="8">
         <Grid RowDefinitions="*,34">
           <ctrl:SkiaViewportControl x:Name="ViewportControl"
                                     Grid.Row="0"
@@ -30,8 +31,10 @@
         </Grid>
       </Border>
 
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
       <!-- Live Broadcast Scopes Panel -->
-      <Border Grid.Column="1" Classes="panel" Padding="8">
+      <Border Grid.Column="2" Classes="panel" Padding="8">
         <Grid RowDefinitions="30,*">
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
             <TextBlock Classes="sectionTitle" Text="SCOPES VIDÉO TEMPS RÉEL" VerticalAlignment="Center"/>
@@ -42,8 +45,10 @@
       </Border>
     </Grid>
 
+    <GridSplitter Grid.Row="1" ResizeDirection="Rows"/>
+
     <!-- Bottom DaVinci Color Grading Deck -->
-    <Border Grid.Row="1" Classes="panel" Padding="8">
+    <Border Grid.Row="2" Classes="panel" Padding="8">
       <TabControl SelectedIndex="{Binding ColorDeckTabIndex}">
         <!-- Tab 1: 4-Way Color Wheels & Primary Controls -->
         <TabItem Header="Roues &amp; Primaires">
@@ -178,9 +183,13 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:LutPresetVm">
-                    <Border Classes="card" Width="178" Padding="8" Margin="4">
+                    <Border Classes="card" Width="178" Padding="8" Margin="4"
+                            dnd:StudioDragDrop.DragKind="Lut"
+                            dnd:StudioDragDrop.DragId="{Binding Id}"
+                            dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                            ToolTip.Tip="Glissez vers le lecteur ou cliquez Appliquer">
                       <StackPanel Spacing="4">
-                        <Border CornerRadius="5" ClipToBounds="True" Height="74" Background="#111216">
+                        <Border Classes="dragThumb" Height="74">
                           <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                         </Border>
                         <TextBlock Text="{Binding Category}" FontSize="10" Foreground="#00C6D7" FontWeight="SemiBold"/>

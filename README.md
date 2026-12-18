@@ -1,4 +1,4 @@
-# OpenCraft Studio V5
+# OpenCraft Studio V6
 
 **Suite gratuite et open source (licence MIT) de montage vidéo, retouche photo, étalonnage couleur et synchronisation matériel pro** pour **Windows** et **macOS** — inspirée de **CapCut**, **Clipchamp**, **DaVinci Resolve Studio** et de l'architecture ouverte **ArtCraft** (`storytold`).
 
@@ -17,6 +17,8 @@
 4. **Éditeur Photo, Étalonnage 12 LUTs `.cube`, 23 Effets GPU & Scopes Temps Réel** :
    - Pinceau, gomme, masque non destructif, texte stylisé, glisser-déposer direct dans la fenêtre et 6 filtres photo 1-clic.
    - 4 roues chromatiques, courbes `Y/R/G/B`, HSL 6 bandes, **12 LUTs 3D `.cube` exportables/éditables** (`Presets/LUTs/`), **4 scopes en direct** (Parade RVB, Waveform, Vectorscope, Histogramme) et **23 effets GPU SkSL** (dont *Fond Vert Chroma Key*, *VHS Retro Tape*, *Anamorphic Flare*, *Bandes Cinéma Letterbox*, *Motion Blur Directionnel*, *Symétrie Miroir* et *Split Toning Pro*).
+   - **Glisser-déposer complet (OS + interne)** : déposez vos vidéos, photos, musiques, dossiers complets, projets `.ocproj`, LUTs `.cube`, sous-titres `.srt` ou shaders `.sksl` n'importe où (overlay lumineux) ou directement sur une piste/position précise de la timeline ; glissez médias, titres, 65 transitions (bord entrée/sortie), 12 LUTs, 23 effets GPU et animations depuis les galeries vers la timeline ou le lecteur ; réordonnez les calques Photo par glisser-déposer.
+   - **Manipulation directe & Timeline pro** : déplacement de clips entre pistes (`V1` ↔ `V2`), ligne guide de magnétisme cyan, poignées de rognage au survol, menu contextuel clic droit (Couper, Dupliquer `Ctrl+D`, Réinitialiser, Supprimer), cadre de transformation interactif directement sur le lecteur vidéo et le canevas photo (outil *Déplacer / Échelle `V`*), panneaux redimensionnables (`GridSplitter`) et notifications toast.
    - **Zéro image IA / zéro projet pré-rempli** : tout nouveau projet s'ouvre vierge prêt à recevoir vos propres rushs, photos et musiques (les vignettes des galeries filtres/effets/transitions utilisent uniquement 6 photographies réelles Unsplash sous licence libre).
    - **Moteur fluide anti-gel (« Ne répond plus » corrigé)** : rendu compositeur, scopes vidéo et compositing caméra déportés hors thread UI avec coalescing atomique, chargement paresseux des vignettes et regroupement des snapshots Undo pendant les glissements de curseurs.
 5. **Synchronisation Matériel Pro & Échanges NLE (`Sync Pro`)** :
@@ -48,7 +50,7 @@ packaging\build-all.bat
 ## Architecture Technique (.NET 10 + Avalonia 12 + SkiaSharp 3 SkSL)
 
 - `src/OpenCraft.Core` : temps rationnel, 14 ratios, `AppWorkspaceConfig`, `ProjectLibraryService`, `TimelineInterchangeService` (EDL/FCPXML/OTIO/SRT), 12 LUTs `.cube`, 12 presets texte.
-- `src/OpenCraft.Engine` : session headless *command-first*, 67 commandes typées, Undo/Redo 100 niveaux.
+- `src/OpenCraft.Engine` : session headless *command-first*, 68 commandes typées (dont `timeline.duplicate_clip` et `photo.reorder_layer` par index), Undo/Redo 100 niveaux.
 - `src/OpenCraft.Rendering` : 65 transitions SkSL (`GlTransitionsSksl`) + loader `.sksl`, 23 effets GPU SkSL (`SkslShaders`), polices OFL (`TextOverlayRenderer`), compositeur 4K asynchrone, scopes, webcam réelle + mire SMPTE et pont FFmpeg.
 - `src/OpenCraft.Automation` & `src/OpenCraft.Cli` : CLI (`opencraft-cli`), serveur **MCP JSON-RPC 2.0**, ponts matériel `OscHardwareBridge`, `RemoteDeckServer`, `MidiControlSurface`, `CameraWatchFolderService`.
 - `src/OpenCraft.Desktop` : interface sombre obsidienne & cyan (`#00C6D7`) CapCut × DaVinci en Avalonia 12 avec icônes vectorielles **Lucide** (ISC), Drag & Drop natif, barre de statut, `CleanFeedWindow` et `HardwareSyncWorkspaceView`.

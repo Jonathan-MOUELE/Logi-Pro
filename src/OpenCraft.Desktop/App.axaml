@@ -209,5 +209,40 @@
       <Setter Property="Foreground" Value="#00C6D7" />
       <Setter Property="Background" Value="#232630" />
     </Style>
+
+    <Style Selector="GridSplitter">
+      <Setter Property="Background" Value="#14161D" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="2" />
+    </Style>
+    <Style Selector="GridSplitter:pointerover">
+      <Setter Property="Background" Value="#00C6D7" />
+    </Style>
+
+    <Style Selector="Border.dragThumb">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="ClipToBounds" Value="True" />
+      <Setter Property="Background" Value="#1D1F27" />
+      <Setter Property="BorderBrush" Value="#2D3140" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button:pointerover Border.dragThumb">
+      <Setter Property="BorderBrush" Value="#00C6D7" />
+    </Style>
+    <Style Selector="Border.card:pointerover">
+      <Setter Property="BorderBrush" Value="#384054" />
+    </Style>
+
+    <Style Selector="ContextMenu">
+      <Setter Property="Background" Value="#171922" />
+      <Setter Property="BorderBrush" Value="#2C3242" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="MenuItem">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#E5E7EB" />
+    </Style>
   </Application.Styles>
 </Application>

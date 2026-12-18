@@ -2,13 +2,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenCraft.Desktop.ViewModels"
              xmlns:ctrl="clr-namespace:OpenCraft.Desktop.Controls"
+             xmlns:dnd="clr-namespace:OpenCraft.Desktop.Services"
              x:Class="OpenCraft.Desktop.Views.EditWorkspaceView"
              x:DataType="vm:StudioViewModel">
-  <Grid RowDefinitions="*,258">
-    <!-- Top 3-Column CapCut Workspace: Left Asset Gallery | Center Player | Right Details/Inspector -->
-    <Grid Grid.Row="0" ColumnDefinitions="408,*,294" Margin="6,6,6,4">
+  <Grid RowDefinitions="*,5,264">
+    <!-- Top 3-Column Resizable CapCut Workspace: Left Asset Gallery | Player | Right Inspector -->
+    <Grid Grid.Row="0" ColumnDefinitions="408,5,*,5,296" Margin="6,6,6,0">
       <!-- Left CapCut Asset Drawer (Media / Text / Transitions / Filters / Effects / Motion) -->
-      <Border Grid.Column="0" Classes="panel" Padding="6" Margin="0,0,6,0">
+      <Border Grid.Column="0" Classes="panel" Padding="6">
         <TabControl SelectedIndex="{Binding EditDrawerTabIndex}">
           <!-- Tab 0: Médias -->
           <TabItem AutomationProperties.Name="Onglet Médias">
@@ -50,9 +51,13 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:MediaItemVm">
-                        <Border Classes="card" Width="136" Padding="5" Margin="3">
+                        <Border Classes="card" Width="136" Padding="5" Margin="3"
+                                dnd:StudioDragDrop.DragKind="Media"
+                                dnd:StudioDragDrop.DragId="{Binding Id}"
+                                dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                                ToolTip.Tip="Glissez vers la timeline ou cliquez + Timeline">
                           <StackPanel Spacing="4">
-                            <Border CornerRadius="4" ClipToBounds="True" Height="78" Background="#111216">
+                            <Border Classes="dragThumb" Height="78">
                               <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                             </Border>
                             <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
@@ -102,10 +107,14 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:TextTemplateVm">
                       <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              dnd:StudioDragDrop.DragKind="TextPreset"
+                              dnd:StudioDragDrop.DragId="{Binding PresetId}"
+                              dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              ToolTip.Tip="Glissez sur la timeline (T1) ou cliquez"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddTextTemplateCommand}"
                               CommandParameter="{Binding PresetId}">
                         <StackPanel Width="96" Spacing="3">
-                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                          <Border Classes="dragThumb" Height="58">
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                           </Border>
                           <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
@@ -152,10 +161,14 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:TransitionPresetVm">
                       <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              dnd:StudioDragDrop.DragKind="Transition"
+                              dnd:StudioDragDrop.DragId="{Binding Type}"
+                              dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              ToolTip.Tip="Glissez sur le bord gauche ou droit d'un clip"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyTransitionToSelectedCommand}"
                               CommandParameter="{Binding Type}">
                         <StackPanel Width="96" Spacing="3">
-                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                          <Border Classes="dragThumb" Height="58">
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                           </Border>
                           <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
@@ -184,10 +197,14 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:LutPresetVm">
                     <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="4"
+                            dnd:StudioDragDrop.DragKind="Lut"
+                            dnd:StudioDragDrop.DragId="{Binding Id}"
+                            dnd:StudioDragDrop.DragLabel="{Binding Name}"
+                            ToolTip.Tip="Glissez sur un clip ou dans le lecteur"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyLutPresetCommand}"
                             CommandParameter="{Binding Id}">
                       <StackPanel Width="100" Spacing="3">
-                        <Border CornerRadius="6" ClipToBounds="True" Height="64" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                        <Border Classes="dragThumb" Height="64">
                           <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                         </Border>
                         <TextBlock Text="{Binding Name}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
@@ -227,10 +244,14 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:EffectCatalogItemVm">
                       <Button Padding="0" Background="Transparent" BorderThickness="0" Margin="3"
+                              dnd:StudioDragDrop.DragKind="Effect"
+                              dnd:StudioDragDrop.DragId="{Binding Type}"
+                              dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                              ToolTip.Tip="Glissez sur un clip ou dans le lecteur"
                               Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).AddEffectCommand}"
                               CommandParameter="{Binding Type}">
                         <StackPanel Width="96" Spacing="3">
-                          <Border CornerRadius="6" ClipToBounds="True" Height="58" Background="#1D1F27" BorderBrush="#2D303A" BorderThickness="1">
+                          <Border Classes="dragThumb" Height="58">
                             <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                           </Border>
                           <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#D1D5DB" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
@@ -256,6 +277,10 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:MotionPresetVm">
                     <Button Classes="studio" Content="{Binding DisplayName}" Margin="0,0,0,5" HorizontalAlignment="Stretch"
+                            dnd:StudioDragDrop.DragKind="Motion"
+                            dnd:StudioDragDrop.DragId="{Binding Preset}"
+                            dnd:StudioDragDrop.DragLabel="{Binding DisplayName}"
+                            ToolTip.Tip="Glissez sur un clip ou cliquez"
                             Command="{Binding $parent[UserControl].((vm:StudioViewModel)DataContext).ApplyMotionPresetCommand}"
                             CommandParameter="{Binding Preset}"/>
                   </DataTemplate>
@@ -266,12 +291,23 @@
         </TabControl>
       </Border>
 
-      <!-- Center: CapCut Player (Screenshot 10) -->
-      <Border Grid.Column="1" Classes="panel" Padding="8">
-        <Grid RowDefinitions="26,*,40">
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+
+      <!-- Center: CapCut Player with On-Canvas Transform Gizmo & Drag Drop -->
+      <Border Grid.Column="2" Classes="panel" Padding="8">
+        <Grid RowDefinitions="28,*,40">
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="4,0,4,4">
-            <TextBlock Text="Lecteur" FontSize="12" FontWeight="SemiBold" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="Lecteur" FontSize="12" FontWeight="SemiBold" Foreground="#9CA3AF" VerticalAlignment="Center"/>
+              <Button Classes="tool" Padding="6,2" Click="OnResetViewportZoomClick" ToolTip.Tip="Réinitialiser zoom lecteur (Ctrl+Molette pour zoomer)">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <ctrl:LucideIcon Icon="maximize" Size="11" Brush="#00C6D7"/>
+                  <TextBlock Text="Ajuster" FontSize="10.5"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <CheckBox Content="Cadre" IsChecked="{Binding ShowTransformGizmo}" FontSize="11" ToolTip.Tip="Poignées de déplacement et échelle directement sur la vidéo"/>
               <CheckBox Content="Guides" IsChecked="{Binding ShowSafeAreas}" FontSize="11"/>
               <CheckBox Content="Avant/Après" IsChecked="{Binding ShowSplitComparison}" FontSize="11"/>
             </StackPanel>
@@ -281,7 +317,14 @@
             <ctrl:SkiaViewportControl x:Name="ViewportControl"
                                       ShowSplitComparison="{Binding ShowSplitComparison}"
                                       SplitPosition="{Binding SplitPosition, Mode=TwoWay}"
-                                      ShowSafeAreas="{Binding ShowSafeAreas}"/>
+                                      ShowSafeAreas="{Binding ShowSafeAreas}"
+                                      EnableTransformOverlay="{Binding IsEditTransformOverlayActive}"
+                                      TransformPosX="{Binding ClipPosX, Mode=OneWay}"
+                                      TransformPosY="{Binding ClipPosY, Mode=OneWay}"
+                                      TransformScaleX="{Binding ClipScaleX, Mode=OneWay}"
+                                      TransformScaleY="{Binding ClipScaleY, Mode=OneWay}"
+                                      ProjectWidth="{Binding ProjectWidth}"
+                                      ProjectHeight="{Binding ProjectHeight}"/>
             <Border IsVisible="{Binding IsTimelineEmpty}" Background="#14161D" BorderBrush="#262A36" BorderThickness="1" CornerRadius="10"
                     Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
               <StackPanel Spacing="10" HorizontalAlignment="Center">
@@ -339,8 +382,10 @@
         </Grid>
       </Border>
 
-      <!-- Right: CapCut Details / Inspector Panel (Screenshot 11) -->
-      <Border Grid.Column="2" Classes="panel" Padding="8" Margin="6,0,0,0">
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+
+      <!-- Right: CapCut Details / Inspector Panel -->
+      <Border Grid.Column="4" Classes="panel" Padding="8">
         <TabControl SelectedIndex="{Binding RightInspectorTabIndex}">
           <TabItem Header="Vidéo">
             <ScrollViewer Margin="0,6,0,0">
@@ -352,8 +397,13 @@
                                FontSize="11" Foreground="#8F97A8" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Border>
-                <StackPanel IsVisible="{Binding HasSelectedClip}" Spacing="4">
-                  <TextBlock Text="{Binding SelectedClipName}" FontWeight="Bold" FontSize="12.5" Foreground="#00C6D7" Margin="0,0,0,2"/>
+                <StackPanel IsVisible="{Binding HasSelectedClip}" Spacing="2">
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
+                    <TextBlock Grid.Column="0" Text="{Binding SelectedClipName}" FontWeight="Bold" FontSize="12.5" Foreground="#00C6D7" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="1" Classes="tool" Padding="6,2" Command="{Binding ResetSelectedClipTransformCommand}" ToolTip.Tip="Réinitialiser transformation">
+                      <ctrl:LucideIcon Icon="rotate-ccw" Size="12"/>
+                    </Button>
+                  </Grid>
                   <TextBlock Text="{Binding ClipPosX, StringFormat='Position X : {0:F0} px'}" FontSize="11"/>
                   <Slider Minimum="-960" Maximum="960" Value="{Binding ClipPosX}"/>
                   <TextBlock Text="{Binding ClipPosY, StringFormat='Position Y : {0:F0} px'}" FontSize="11"/>
@@ -448,8 +498,10 @@
       </Border>
     </Grid>
 
-    <!-- Bottom CapCut Timeline Toolbar + Multi-Track Canvas (Screenshots 8 & 9) -->
-    <Border Grid.Row="1" Classes="panel" Margin="6,0,6,6">
+    <GridSplitter Grid.Row="1" ResizeDirection="Rows" Margin="6,0"/>
+
+    <!-- Bottom CapCut Timeline Toolbar + Multi-Track Canvas -->
+    <Border Grid.Row="2" Classes="panel" Margin="6,0,6,6">
       <Grid RowDefinitions="34,*">
         <Border Grid.Row="0" Background="#17191E" BorderBrush="#23252C" BorderThickness="0,0,0,1" Padding="10,0">
           <Grid ColumnDefinitions="*,Auto">
@@ -469,8 +521,11 @@
                 <ctrl:LucideIcon Icon="redo" Size="14"/>
               </Button>
               <Border Width="1" Height="16" Background="#2A2D36" Margin="4,0"/>
-              <Button Classes="tool" Command="{Binding SplitSelectedClipAtPlayheadCommand}" ToolTip.Tip="Diviser ici">
+              <Button Classes="tool" Command="{Binding SplitSelectedClipAtPlayheadCommand}" ToolTip.Tip="Diviser ici (Ctrl+B)">
                 <ctrl:LucideIcon Icon="columns" Size="14"/>
+              </Button>
+              <Button Classes="tool" Command="{Binding DuplicateSelectedClipCommand}" ToolTip.Tip="Dupliquer le clip (Ctrl+D)">
+                <ctrl:LucideIcon Icon="copy" Size="14"/>
               </Button>
               <Button Classes="tool" Command="{Binding TrimSelectedLeftCommand}" ToolTip.Tip="Rogner à gauche">
                 <ctrl:LucideIcon Icon="split-left" Size="14"/>

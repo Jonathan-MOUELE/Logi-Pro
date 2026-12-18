@@ -177,4 +177,34 @@ public class CompositorTests
             Assert.Equal(64, rendered.Height);
         }
     }
+
+    [Fact]
+    public void TextTrackRendersOnTopOfVideoTrackAndVisibleAtFrameZero()
+    {
+        var session = new StudioSession(new RenderingExportService(), StudioSession.CreateEmptyProject("TitleOrderTest"));
+        session.ExecuteJson("media.add_procedural", """{"preset":"cinematic_landscape","name":"BgVideo","durationSeconds":4.0}""");
+        string assetId = session.Project.MediaBin[0].Id;
+        session.ExecuteJson("timeline.add_clip", $$"""{"assetId":"{{assetId}}","startSeconds":0.0}""");
+
+        var compositor = new SkiaFrameCompositor();
+        using var videoOnly = compositor.RenderTimelineFrame(session.Project, 0.0, 640, 360);
+
+        session.ExecuteJson("timeline.add_text_clip", """{"preset":"cinema","text":"VISIBLE TITLE","startSeconds":0.0}""");
+        using var withTitle = compositor.RenderTimelineFrame(session.Project, 0.0, 640, 360);
+
+        using var b1 = SKBitmap.FromImage(videoOnly);
+        using var b2 = SKBitmap.FromImage(withTitle);
+
+        int changedPixels = 0;
+        for (int y = 0; y < b1.Height; y += 2)
+            for (int x = 0; x < b1.Width; x += 2)
+            {
+                var p1 = b1.GetPixel(x, y);
+                var p2 = b2.GetPixel(x, y);
+                if (Math.Abs(p1.Red - p2.Red) + Math.Abs(p1.Green - p2.Green) + Math.Abs(p1.Blue - p2.Blue) > 60)
+                    changedPixels++;
+            }
+
+        Assert.True(changedPixels > 80, $"Expected text track rendered over video at t=0, changed pixels: {changedPixels}");
+    }
 }

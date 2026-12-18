@@ -164,6 +164,26 @@ internal static class TimelineHandlers
             });
 
         registry.Register(
+            "timeline.duplicate_clip",
+            "timeline",
+            "Duplique un clip immédiatement après sa fin sur la même piste.",
+            """{"type":"object","properties":{"clipId":{"type":"string"}}}""",
+            mutatesState: true,
+            (session, args) =>
+            {
+                string? clipId = args.GetString("clipId") ?? session.Project.Timeline.SelectedClipId;
+                var clip = session.Project.Timeline.FindClip(clipId, out var track);
+                if (clip == null || track == null) return CommandResult.Fail("Clip introuvable.");
+                var dup = clip.Clone();
+                dup.Id = Guid.NewGuid().ToString("N")[..8];
+                dup.Name = $"{clip.Name} (copie)";
+                dup.StartSeconds = clip.EndSeconds;
+                track.Clips.Add(dup);
+                session.Project.Timeline.SelectedClipId = dup.Id;
+                return CommandResult.Ok($"Clip '{clip.Name}' dupliqué.", new { dup.Id, dup.StartSeconds });
+            });
+
+        registry.Register(
             "timeline.select_clip",
             "timeline",
             "Sélectionne un clip de la timeline.",
@@ -268,11 +288,15 @@ internal static class TimelineHandlers
             "timeline.add_text_clip",
             "timeline",
             "Ajoute un titre ou sous-titre animé sur la piste Texte.",
-            """{"type":"object","properties":{"preset":{"type":"string"},"text":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"}}}""",
+            """{"type":"object","properties":{"preset":{"type":"string"},"text":{"type":"string"},"trackId":{"type":"string"},"startSeconds":{"type":"number"},"durationSeconds":{"type":"number"}}}""",
             mutatesState: true,
             (session, args) =>
             {
-                var track = session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Text);
+                string? reqTrackId = args.GetString("trackId");
+                var track = !string.IsNullOrWhiteSpace(reqTrackId)
+                    ? session.Project.Timeline.Tracks.FirstOrDefault(t => t.Id == reqTrackId && t.Kind == TrackKind.Text)
+                    : null;
+                track ??= session.Project.Timeline.Tracks.FirstOrDefault(t => t.Kind == TrackKind.Text);
                 if (track == null)
                 {
                     track = new TimelineTrack { Id = "track_t1", Name = "T1 Titres", Kind = TrackKind.Text };

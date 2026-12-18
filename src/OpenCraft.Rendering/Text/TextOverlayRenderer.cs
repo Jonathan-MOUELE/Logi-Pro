@@ -85,7 +85,11 @@ public static class TextOverlayRenderer
         double localTimeSec,
         double clipDurationSec,
         float baseOffsetX = 0f,
-        float baseOffsetY = 0f)
+        float baseOffsetY = 0f,
+        float baseScaleX = 1f,
+        float baseScaleY = 1f,
+        float baseRotationDeg = 0f,
+        float baseOpacity = 1f)
     {
         if (string.IsNullOrEmpty(style.Text)) return;
 
@@ -105,31 +109,31 @@ public static class TextOverlayRenderer
         switch (style.Animation)
         {
             case TextAnimationKind.Fade:
-                alphaMul = pIn * pOut;
+                alphaMul = (0.35f + 0.65f * EaseOutCubic(pIn)) * pOut;
                 break;
             case TextAnimationKind.Typewriter:
-                int count = Math.Clamp((int)Math.Ceiling(style.Text.Length * pIn), 1, style.Text.Length);
+                int count = Math.Clamp((int)Math.Ceiling(style.Text.Length * Math.Max(0.25f, pIn)), 1, style.Text.Length);
                 textToDraw = style.Text[..count];
                 alphaMul = pOut;
                 break;
             case TextAnimationKind.PopBounce:
             {
-                float s = pIn < 1f ? EaseOutBack(pIn) : 1f;
-                scaleMul = Math.Max(0.05f, s);
-                alphaMul = Math.Min(1f, pIn * 3f) * pOut;
+                float s = pIn < 1f ? EaseOutBack(Math.Max(0.35f, pIn)) : 1f;
+                scaleMul = Math.Max(0.55f, s);
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
             }
             case TextAnimationKind.SlideUp:
-                animShiftY = (1f - EaseOutCubic(pIn)) * canvasHeight * 0.09f;
-                alphaMul = pIn * pOut;
+                animShiftY = (1f - EaseOutCubic(pIn)) * canvasHeight * 0.07f;
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
             case TextAnimationKind.SlideLeft:
-                animShiftX = (1f - EaseOutCubic(pIn)) * canvasWidth * 0.14f;
-                alphaMul = pIn * pOut;
+                animShiftX = (1f - EaseOutCubic(pIn)) * canvasWidth * 0.11f;
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
             case TextAnimationKind.ZoomIn:
-                scaleMul = 0.6f + 0.4f * EaseOutCubic(pIn);
-                alphaMul = pIn * pOut;
+                scaleMul = 0.72f + 0.28f * EaseOutCubic(pIn);
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
             case TextAnimationKind.Glitch:
                 if (pIn < 0.99f)
@@ -137,17 +141,24 @@ public static class TextOverlayRenderer
                 alphaMul = pOut;
                 break;
             case TextAnimationKind.LowerThird:
-                animShiftX = -(1f - EaseOutCubic(pIn)) * canvasWidth * 0.18f;
-                alphaMul = pIn * pOut;
+                animShiftX = -(1f - EaseOutCubic(pIn)) * canvasWidth * 0.12f;
+                alphaMul = (0.75f + 0.25f * EaseOutCubic(pIn)) * pOut;
                 break;
         }
 
+        alphaMul = Math.Clamp(alphaMul * baseOpacity, 0f, 1f);
         if (alphaMul <= 0.01f) return;
 
         var typeface = ResolveTypeface(style.FontFamily, style.Bold, style.Italic);
 
         float fontSize = Math.Max(10f, style.FontSize * (canvasHeight / 1080f));
-        using var font = new SKFont(typeface, fontSize);
+        using var font = new SKFont(typeface, fontSize)
+        {
+            Embolden = style.Bold && typeface.FontWeight < 600,
+            SkewX = style.Italic && !typeface.IsItalic ? -0.22f : 0f,
+            Edging = SKFontEdging.Antialias,
+            Subpixel = true
+        };
 
         string[] lines = textToDraw.Replace("\r\n", "\n").Split('\n');
         float lineHeightPx = fontSize * Math.Max(0.8f, style.LineHeight);
@@ -176,7 +187,8 @@ public static class TextOverlayRenderer
 
         canvas.Save();
         canvas.Translate(centerX, centerY);
-        canvas.Scale(scaleMul, scaleMul);
+        if (MathF.Abs(baseRotationDeg) > 1e-3f) canvas.RotateDegrees(baseRotationDeg);
+        canvas.Scale(scaleMul * Math.Clamp(baseScaleX, 0.05f, 10f), scaleMul * Math.Clamp(baseScaleY, 0.05f, 10f));
         canvas.Translate(-maxW * 0.5f, -totalH * 0.5f);
 
         // Background pill box
@@ -204,6 +216,7 @@ public static class TextOverlayRenderer
         {
             var fillEnd = SkiaFrameCompositor.ParseColor(style.GradientEndHex, fillStart);
             fillEnd = fillEnd.WithAlpha((byte)(fillEnd.Alpha * alphaMul));
+            fillPaint.Color = SKColors.White;
             fillPaint.Shader = SKShader.CreateLinearGradient(
                 new SKPoint(0, 0),
                 new SKPoint(0, totalH),
