@@ -231,20 +231,27 @@ public sealed class SkiaViewportControl : Control
         InvalidateVisual();
     }
 
-    public void SetFrame(SKImage? image)
+    public void SetFrame(SKImage? image, bool takeOwnership = false)
     {
-        SKImage? copy = null;
+        SKImage? next = null;
         if (image != null)
         {
-            var info = new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using var surface = SKSurface.Create(info);
-            surface.Canvas.DrawImage(image, 0, 0);
-            copy = surface.Snapshot();
+            if (takeOwnership)
+            {
+                next = image;
+            }
+            else
+            {
+                var info = new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+                using var surface = SKSurface.Create(info);
+                surface.Canvas.DrawImage(image, 0, 0);
+                next = surface.Snapshot();
+            }
         }
         lock (_frameLock)
         {
             _frame?.Dispose();
-            _frame = copy;
+            _frame = next;
         }
         InvalidateVisual();
     }

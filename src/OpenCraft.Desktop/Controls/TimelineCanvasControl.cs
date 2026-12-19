@@ -169,6 +169,14 @@ public sealed class TimelineCanvasControl : Control
         InvalidateVisual();
     }
 
+    /// <summary>Zero-allocation playhead update at 60fps during active playback (skips track rebuild & thumbnail scan).</summary>
+    public void UpdatePlayheadOnly(double playheadSeconds)
+    {
+        if (_rawTimeline != null) _rawTimeline.PlayheadSeconds = playheadSeconds;
+        if (_timeline != null) _timeline.PlayheadSeconds = playheadSeconds;
+        InvalidateVisual();
+    }
+
     private void RebuildProjectedTimeline()
     {
         if (_rawTimeline == null) { _timeline = null; return; }

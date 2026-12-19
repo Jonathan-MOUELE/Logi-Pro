@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -402,13 +403,10 @@ public static class FfmpegBridge
         string? avHelper = ffmpeg == null ? FindMacAvHelperPath() : null;
         if (ffmpeg == null && avHelper == null) return null;
 
-        // Fast 60fps path: pull pre-decoded hardware frame from persistent streaming decoder (zero per-frame process spawn!)
-        byte[]? streamed = TryReadFromPersistentStream(filePath, timeSeconds, targetWidth, targetHeight, ffmpeg, avHelper);
+        // Fast 60fps path: pull pre-decoded hardware frame from persistent streaming decoder (zero per-frame process spawn & zero LOH alloc!)
+        var streamed = TryReadFromPersistentStream(filePath, timeSeconds, targetWidth, targetHeight, info, ffmpeg, avHelper);
         if (streamed != null)
-        {
-            CacheDecodedFrame(cacheKey, streamed, targetWidth, targetHeight);
-            return SKImage.FromPixelCopy(info, streamed, targetWidth * 4);
-        }
+            return streamed;
 
         // Single-frame fallback (e.g., thumbnail extraction or codec that exited early)
         return DecodeSingleVideoFrameProcess(filePath, timeSeconds, targetWidth, targetHeight, cacheKey, info, ffmpeg, avHelper);
@@ -431,11 +429,12 @@ public static class FfmpegBridge
         }
     }
 
-    private static byte[]? TryReadFromPersistentStream(
+    private static SKImage? TryReadFromPersistentStream(
         string filePath,
         double timeSeconds,
         int targetWidth,
         int targetHeight,
+        SKImageInfo info,
         string? ffmpeg,
         string? avHelper)
     {
@@ -443,6 +442,7 @@ public static class FfmpegBridge
         if (targetWidth < 240 || targetHeight < 135) return null;
 
         VideoStreamSession? session;
+        bool newlyStarted = false;
         lock (StreamLock)
         {
             bool compatible = _activeStream != null
@@ -458,12 +458,13 @@ public static class FfmpegBridge
                 _activeStream?.Dispose();
                 double sourceFps = KnownVideoFps.TryGetValue(filePath, out double f) && f >= 10.0 ? f : 60.0;
                 _activeStream = VideoStreamSession.Start(filePath, Math.Max(0, timeSeconds), targetWidth, targetHeight, sourceFps, ffmpeg, avHelper);
+                newlyStarted = true;
             }
             session = _activeStream;
         }
 
         if (session == null) return null;
-        return session.ReadFrameAt(timeSeconds, timeoutMs: 220);
+        return session.ReadImageAt(timeSeconds, info, timeoutMs: newlyStarted ? 900 : 75);
     }
 
     private static SKImage? DecodeSingleVideoFrameProcess(
@@ -665,15 +666,23 @@ public static class FfmpegBridge
                         pts = _startSec + frameIndex / _assumedFps;
                     }
 
-                    byte[] rgba = new byte[_frameBytes];
-                    if (!ReadExact(stream, rgba, _frameBytes)) break;
+                    byte[] rgba = ArrayPool<byte>.Shared.Rent(_frameBytes);
+                    if (!ReadExact(stream, rgba, _frameBytes))
+                    {
+                        ArrayPool<byte>.Shared.Return(rgba);
+                        break;
+                    }
                     frameIndex++;
 
                     lock (_queueLock)
                     {
                         while (!_disposed && _frames.Count >= MaxBufferedFrames)
                             Monitor.Wait(_queueLock, 250);
-                        if (_disposed) break;
+                        if (_disposed)
+                        {
+                            ArrayPool<byte>.Shared.Return(rgba);
+                            break;
+                        }
                         _frames.Enqueue((pts, rgba));
                         Monitor.PulseAll(_queueLock);
                     }
@@ -702,17 +711,18 @@ public static class FfmpegBridge
             return true;
         }
 
-        public byte[]? ReadFrameAt(double targetSeconds, int timeoutMs)
+        public SKImage? ReadImageAt(double targetSeconds, SKImageInfo info, int timeoutMs)
         {
             var deadline = Environment.TickCount64 + timeoutMs;
             lock (_queueLock)
             {
                 while (!_disposed)
                 {
-                    // Drop outdated frames older than targetSeconds (keeping the latest one <= target)
+                    // Drop outdated frames older than targetSeconds (returning pooled buffers immediately -> 0 LOH GC!)
                     while (_frames.Count > 1 && _frames.Peek().Pts < targetSeconds - 0.008)
                     {
                         var skipped = _frames.Dequeue();
+                        if (_lastServedFrame != null) ArrayPool<byte>.Shared.Return(_lastServedFrame);
                         _lastServedFrame = skipped.Rgba;
                         LastServedPts = skipped.Pts;
                         Monitor.PulseAll(_queueLock);
@@ -721,29 +731,28 @@ public static class FfmpegBridge
                     if (_frames.Count > 0)
                     {
                         var next = _frames.Peek();
-                        // If next frame is at or past target (or close enough), consume it
                         if (next.Pts <= targetSeconds + 0.035 || _lastServedFrame == null)
                         {
                             _frames.Dequeue();
+                            if (_lastServedFrame != null) ArrayPool<byte>.Shared.Return(_lastServedFrame);
                             _lastServedFrame = next.Rgba;
                             LastServedPts = next.Pts;
                             Monitor.PulseAll(_queueLock);
-                            return next.Rgba;
+                            return SKImage.FromPixelCopy(info, _lastServedFrame, Width * 4);
                         }
-                        // Target is slightly behind next frame — return held previous frame without stutter
-                        return _lastServedFrame;
+                        return SKImage.FromPixelCopy(info, _lastServedFrame, Width * 4);
                     }
 
                     if (_eof)
-                        return _lastServedFrame;
+                        return _lastServedFrame != null ? SKImage.FromPixelCopy(info, _lastServedFrame, Width * 4) : null;
 
                     int remaining = (int)(deadline - Environment.TickCount64);
                     if (remaining <= 0)
-                        return _lastServedFrame;
+                        return _lastServedFrame != null ? SKImage.FromPixelCopy(info, _lastServedFrame, Width * 4) : null;
 
-                    Monitor.Wait(_queueLock, Math.Min(remaining, 20));
+                    Monitor.Wait(_queueLock, Math.Min(remaining, 15));
                 }
-                return _lastServedFrame;
+                return null;
             }
         }
 
@@ -753,7 +762,13 @@ public static class FfmpegBridge
             _disposed = true;
             lock (_queueLock)
             {
-                _frames.Clear();
+                while (_frames.Count > 0)
+                    ArrayPool<byte>.Shared.Return(_frames.Dequeue().Rgba);
+                if (_lastServedFrame != null)
+                {
+                    ArrayPool<byte>.Shared.Return(_lastServedFrame);
+                    _lastServedFrame = null;
+                }
                 Monitor.PulseAll(_queueLock);
             }
             try

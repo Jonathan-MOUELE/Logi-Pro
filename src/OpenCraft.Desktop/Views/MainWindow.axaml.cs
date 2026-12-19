@@ -360,12 +360,15 @@ public partial class MainWindow : Window
 
         vm.FrameRendered += (_, img) =>
         {
-            // Update ONLY the currently active visible viewport (avoids 3 wasted GPU/CPU bitmap copies per frame at 60fps!)
-            if (vm.IsEditWorkspace) EditView.Viewport.SetFrame(img);
-            else if (vm.IsPhotoWorkspace) PhotoView.Viewport.SetFrame(img);
-            else if (vm.IsColorWorkspace) ColorView.Viewport.SetFrame(img);
-            else if (vm.IsEffectsWorkspace) EffectsView.Viewport.SetFrame(img);
-            _cleanFeed?.UpdateFrame(img);
+            // Zero-copy ownership handoff to the single currently visible viewport (0ms UI-thread copy!)
+            bool hasCleanFeed = _cleanFeed != null && _cleanFeed.IsVisible;
+            if (hasCleanFeed) _cleanFeed!.UpdateFrame(img);
+
+            if (vm.IsEditWorkspace) EditView.Viewport.SetFrame(img, takeOwnership: true);
+            else if (vm.IsPhotoWorkspace) PhotoView.Viewport.SetFrame(img, takeOwnership: true);
+            else if (vm.IsColorWorkspace) ColorView.Viewport.SetFrame(img, takeOwnership: true);
+            else if (vm.IsEffectsWorkspace) EffectsView.Viewport.SetFrame(img, takeOwnership: true);
+            else img?.Dispose();
         };
 
         ColorView.Viewport.AssetDropped += (_, payload) => vm.HandleViewportAssetDrop(payload);
@@ -391,6 +394,7 @@ public partial class MainWindow : Window
         vm.WebcamFrameRendered += (_, img) => WebcamView.Viewport.SetFrame(img);
         vm.ScopesUpdated += (_, scopes) => ColorView.Scopes.UpdateScopes(scopes);
         vm.TimelineUpdated += (_, _) => EditView.TimelineCanvas.UpdateTimeline(vm.Session.Project.Timeline, vm.Session.Project.MediaBin);
+        vm.PlayheadTicked += (_, sec) => EditView.TimelineCanvas.UpdatePlayheadOnly(sec);
         vm.ColorDeckSynced += (_, grade) => ColorView.SyncFromGrade(vm, grade);
 
         vm.RenderCurrentFrame();

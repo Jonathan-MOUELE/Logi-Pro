@@ -254,6 +254,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _playbackTimer;
     private readonly System.Diagnostics.Stopwatch _playbackClock = new();
     private double _playbackStartSec;
+    private readonly System.Diagnostics.Stopwatch _fpsMeterClock = System.Diagnostics.Stopwatch.StartNew();
+    private int _fpsMeterFrames;
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly WebcamCaptureService _webcam = new();
@@ -286,6 +288,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public event EventHandler<SKImage?>? WebcamFrameRendered;
     public event EventHandler<VideoScopeData?>? ScopesUpdated;
     public event EventHandler? TimelineUpdated;
+    public event EventHandler<double>? PlayheadTicked;
     public event EventHandler<ColorGradeSettings>? ColorDeckSynced;
     public event EventHandler? CleanFeedRequested;
 
@@ -1211,10 +1214,23 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                     else
                     {
                         double t = projectSnap.Timeline.PlayheadSeconds;
-                        rendered = _compositor.RenderTimelineFrame(projectSnap, t);
+                        // Dynamic Playback Resolution: during active 60fps playback on Half quality, cap decode edge at 960px
+                        // for 2x throughput (~1.9 MB/frame vs 3.7 MB/frame), then snap to full crisp resolution on Pause!
+                        int? playW = null, playH = null;
+                        if (IsPlaying && projectSnap.Timeline.PreviewQuality == PreviewQuality.Half)
+                        {
+                            var (dw, dh) = SkiaFrameCompositor.GetPreviewDimensions(projectSnap.Timeline);
+                            if (Math.Max(dw, dh) > 960)
+                            {
+                                double sc = 960.0 / Math.Max(dw, dh);
+                                playW = Math.Max(16, ((int)Math.Round(dw * sc)) & ~1);
+                                playH = Math.Max(16, ((int)Math.Round(dh * sc)) & ~1);
+                            }
+                        }
+                        rendered = _compositor.RenderTimelineFrame(projectSnap, t, playW, playH);
                         if (splitComp)
                         {
-                            using var orig = _compositor.RenderTimelineFrame(projectSnap, t, bypassGrade: true);
+                            using var orig = _compositor.RenderTimelineFrame(projectSnap, t, playW, playH, bypassGrade: true);
                             var split = SkiaFrameCompositor.RenderSplitComparison(rendered, orig, splitPos);
                             rendered.Dispose();
                             rendered = split;
@@ -1227,13 +1243,43 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
                     UpdateCachedPreviewAndDraftThumbnail(rendered, projectSnap);
 
+                    // Keep a dedicated owned copy for pause-time AI/AutoColor/Save tools only when paused (0 copies at 60fps!)
+                    SKImage? pausedCopy = null;
+                    if (!IsPlaying && rendered != null)
+                    {
+                        var ci = new SKImageInfo(rendered.Width, rendered.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+                        using var cs = SKSurface.Create(ci);
+                        cs.Canvas.DrawImage(rendered, 0, 0);
+                        pausedCopy = cs.Snapshot();
+                    }
+
                     var readyImg = rendered;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed) { readyImg?.Dispose(); return; }
-                        _latestFrame?.Dispose();
-                        _latestFrame = readyImg;
+                        if (_disposed)
+                        {
+                            readyImg?.Dispose();
+                            pausedCopy?.Dispose();
+                            return;
+                        }
+                        if (pausedCopy != null)
+                        {
+                            _latestFrame?.Dispose();
+                            _latestFrame = pausedCopy;
+                        }
                         FrameRendered?.Invoke(this, readyImg);
+                        if (IsPlaying)
+                        {
+                            _fpsMeterFrames++;
+                            double elapsedMs = _fpsMeterClock.ElapsedMilliseconds;
+                            if (elapsedMs >= 500)
+                            {
+                                double liveFps = _fpsMeterFrames * 1000.0 / elapsedMs;
+                                ProjectFpsLabel = $"{liveFps:F0} / {Session.Project.Timeline.Fps:F0} fps";
+                                _fpsMeterFrames = 0;
+                                _fpsMeterClock.Restart();
+                            }
+                        }
                         if (scopes != null)
                             ScopesUpdated?.Invoke(this, scopes);
                     }, DispatcherPriority.Render);
@@ -1277,7 +1323,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         tl.PlayheadSeconds = next;
         TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(next, tl.Fps);
         UpdateAudioMeters(next);
-        TimelineUpdated?.Invoke(this, EventArgs.Empty);
+        PlayheadTicked?.Invoke(this, next);
         RenderCurrentFrame();
         if (_osc.IsRunning)
             _osc.SendFeedback("/opencraft/timecode", TimecodeDisplay);
@@ -1784,8 +1830,10 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             _playbackTimer.Stop();
             _playbackClock.Stop();
             FfmpegBridge.StopActiveVideoStream();
+            ProjectFpsLabel = $"{Session.Project.Timeline.Fps:F2} fps";
             AudioMeterLeft = 0f;
             AudioMeterRight = 0f;
+            RenderCurrentFrame();
         }
     }
 
