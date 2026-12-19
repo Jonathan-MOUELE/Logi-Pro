@@ -58,6 +58,33 @@ public static class MediaFormats
     public static readonly string[] AudioExtensions =
         [".wav", ".mp3", ".aac", ".flac", ".ogg", ".m4a", ".aiff", ".aif", ".opus", ".wma"];
 
+    public static bool TryExtractApplePhotosDerivativeUuid(string filePath, out string uuid)
+    {
+        uuid = string.Empty;
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        if (ext is not (".jpeg" or ".jpg" or ".heic" or ".png")) return false;
+
+        string name = Path.GetFileNameWithoutExtension(filePath);
+        if (name.Length < 36) return false;
+
+        // Apple Photos derivative naming: <UUID>_1_105_c.jpeg, <UUID>_4_5005_c.jpeg, <UUID>_1_102_o.jpeg,
+        // or any UUID-named JPEG/HEIC inside *.photoslibrary / com.apple.Photos
+        string candidate = name[..36];
+        if (!Guid.TryParseExact(candidate, "D", out _)) return false;
+
+        bool hasDerivativeSuffix = name.Length > 37 && name[36] == '_';
+        bool inPhotosPath = filePath.Contains(".photoslibrary", StringComparison.OrdinalIgnoreCase)
+            || filePath.Contains("com.apple.Photos", StringComparison.OrdinalIgnoreCase)
+            || filePath.Contains("PhotosFileProvider", StringComparison.OrdinalIgnoreCase);
+
+        if (!hasDerivativeSuffix && !inPhotosPath) return false;
+
+        uuid = candidate.ToUpperInvariant();
+        return true;
+    }
+
     public static MediaKind InferMediaKind(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return MediaKind.Video;

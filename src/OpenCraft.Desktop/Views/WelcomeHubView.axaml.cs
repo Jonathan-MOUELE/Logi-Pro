@@ -50,7 +50,14 @@ public partial class WelcomeHubView : UserControl
         {
             Title = "Importer vidéos, photos ou musiques",
             AllowMultiple = true,
-            FileTypeFilter = [new FilePickerFileType("Médias") { Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.heic", "*.wav", "*.mp3", "*.flac"] }]
+            FileTypeFilter =
+            [
+                new FilePickerFileType("Médias (Vidéos, Photos, Audios)")
+                {
+                    Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.3gp", "*.qt", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.heic", "*.heif", "*.wav", "*.mp3", "*.flac", "*.m4a"],
+                    AppleUniformTypeIdentifiers = ["public.movie", "public.audiovisual-content", "public.mpeg-4", "com.apple.quicktime-movie", "public.image", "public.audio"]
+                }
+            ]
         });
         foreach (var f in files)
         {

@@ -458,6 +458,57 @@ public static class FfmpegBridge
         }
     }
 
+    public sealed record MacPhotosResolveResult(bool Resolved, bool IsVideo, string? ResolvedPath, string Reason);
+
+    public static async Task<MacPhotosResolveResult> TryResolveApplePhotosVideoAsync(
+        string droppedPath,
+        string uuid,
+        string destDir,
+        CancellationToken ct = default)
+    {
+        string? avHelper = FindMacAvHelperPath();
+        if (avHelper == null)
+            return new MacPhotosResolveResult(false, false, null, "no_avhelper");
+
+        try
+        {
+            Directory.CreateDirectory(destDir);
+            var psi = new ProcessStartInfo
+            {
+                FileName = avHelper,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("resolve-photos");
+            psi.ArgumentList.Add(droppedPath);
+            psi.ArgumentList.Add(uuid);
+            psi.ArgumentList.Add(destDir);
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+                return new MacPhotosResolveResult(false, false, null, "start_failed");
+
+            string json = await proc.StandardOutput.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct);
+            if (string.IsNullOrWhiteSpace(json))
+                return new MacPhotosResolveResult(false, false, null, "empty_output");
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            bool resolved = root.TryGetProperty("resolved", out var rP) && rP.GetBoolean();
+            bool isVideo = root.TryGetProperty("isVideo", out var vP) && vP.GetBoolean();
+            string? path = root.TryGetProperty("path", out var pP) ? pP.GetString() : null;
+            string reason = root.TryGetProperty("reason", out var reP) ? (reP.GetString() ?? "") : "";
+            return new MacPhotosResolveResult(resolved && !string.IsNullOrWhiteSpace(path) && File.Exists(path), isVideo, path, reason);
+        }
+        catch (Exception ex)
+        {
+            return new MacPhotosResolveResult(false, false, null, ex.Message);
+        }
+    }
+
     public static bool TryExtractAudioWavWithMacAvHelper(string sourcePath, string outWavPath)
     {
         string? avHelper = FindMacAvHelperPath();

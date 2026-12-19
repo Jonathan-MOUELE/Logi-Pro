@@ -242,6 +242,13 @@ public sealed class V9ProSuiteTests
         Assert.Equal(MediaKind.Image, MediaFormats.InferMediaKind("/Users/test/photo.HEIC"));
         Assert.Equal(MediaKind.Audio, MediaFormats.InferMediaKind("/Users/test/voice.m4a"));
 
+        // Apple Photos.app drag-drop derivative thumbnail UUID extraction (exact real-world macOS filename!)
+        Assert.True(MediaFormats.TryExtractApplePhotosDerivativeUuid(
+            "/Users/alice/Pictures/Photos Library.photoslibrary/resources/derivatives/8/8818EE10-9752-40D4-9BCA-540F20121E1D_1_105_c.jpeg",
+            out string extractedUuid));
+        Assert.Equal("8818EE10-9752-40D4-9BCA-540F20121E1D", extractedUuid);
+        Assert.False(MediaFormats.TryExtractApplePhotosDerivativeUuid("/Users/alice/Desktop/vacation_photo.jpg", out _));
+
         // Magic-byte sniffing: extensionless QuickTime / MP4 / MKV video files must be detected as Video, HEIC/PNG as Image
         string tempDir = Path.Combine(Path.GetTempPath(), $"logipro_magic_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);

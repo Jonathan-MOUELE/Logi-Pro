@@ -9,9 +9,9 @@
     <key>CFBundleIdentifier</key>
     <string>org.opencraft.studio</string>
     <key>CFBundleVersion</key>
-    <string>9.0.1</string>
+    <string>9.0.2</string>
     <key>CFBundleShortVersionString</key>
-    <string>9.0.1</string>
+    <string>9.0.2</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
@@ -20,6 +20,10 @@
     <string>12.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Logi Pro utilise l'accès à votre photothèque pour récupérer la vraie vidéo originale (MOV/MP4) lorsque vous glissez une vidéo depuis l'app Photos.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Logi Pro permet d'exporter vos vidéos et photos montées vers votre photothèque.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

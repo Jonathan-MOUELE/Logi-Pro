@@ -2754,15 +2754,38 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
 
         string effectivePath = path;
+        string projectMediaDir = !string.IsNullOrWhiteSpace(Session.Project.FilePath)
+            ? Path.Combine(Path.GetDirectoryName(Session.Project.FilePath)!, "media")
+            : Path.Combine(BaseDraftsFolder, "_imports");
+
+        // macOS Apple Photos.app drag-and-drop sends a cached derivative thumbnail like
+        // "<UUID>_1_105_c.jpeg" instead of the actual .MOV/.MP4 video! Resolve the true original video natively.
+        if (MediaFormats.TryExtractApplePhotosDerivativeUuid(effectivePath, out string photosUuid))
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                StatusMessage = "Récupération de la vidéo originale depuis Apple Photos...";
+                var resolved = await FfmpegBridge.TryResolveApplePhotosVideoAsync(effectivePath, photosUuid, projectMediaDir);
+                if (resolved.Resolved && !string.IsNullOrWhiteSpace(resolved.ResolvedPath))
+                {
+                    effectivePath = resolved.ResolvedPath;
+                    ShowToast($"Vidéo originale Apple Photos récupérée : {Path.GetFileName(effectivePath)}");
+                }
+                else if (resolved.Reason != "is_actually_photo")
+                {
+                    ShowToast("Apple Photos a envoyé une miniature JPEG — utilisez « + Importer » ou exportez la vidéo vers le Finder !");
+                }
+            }
+        }
+
         if (_workspaceConfig.HardwareSync.AutoCopyMediaToProject && !string.IsNullOrWhiteSpace(Session.Project.FilePath))
         {
-            string? mediaDir = Path.Combine(Path.GetDirectoryName(Session.Project.FilePath)!, "media");
-            if (!string.IsNullOrWhiteSpace(mediaDir))
+            if (!string.IsNullOrWhiteSpace(projectMediaDir))
             {
-                Directory.CreateDirectory(mediaDir);
-                string dst = Path.Combine(mediaDir, Path.GetFileName(path));
-                if (!File.Exists(dst) && File.Exists(path))
-                    File.Copy(path, dst, overwrite: false);
+                Directory.CreateDirectory(projectMediaDir);
+                string dst = Path.Combine(projectMediaDir, Path.GetFileName(effectivePath));
+                if (!File.Exists(dst) && File.Exists(effectivePath))
+                    File.Copy(effectivePath, dst, overwrite: false);
                 if (File.Exists(dst)) effectivePath = dst;
             }
         }

@@ -3,6 +3,7 @@ import AVFoundation
 import CoreGraphics
 import CoreMedia
 import ImageIO
+import Photos
 
 // Logi Pro Native macOS Hardware Media Helper (AVFoundation + VideoToolbox + ImageIO)
 // Zero external dependencies — hardware-accelerated 4K/8K .mov/.mp4/.m4v/HEVC/ProRes/HEIC support on Apple Silicon & Intel Macs.
@@ -251,9 +252,129 @@ func runExtractAudioWav(path: String, outWavPath: String) -> Int32 {
     }
 }
 
+func runResolvePhotos(droppedPath: String, uuid: String, destDir: String) -> Int32 {
+    let fm = FileManager.default
+    let upperUuid = uuid.uppercased()
+    let firstChar = String(upperUuid.prefix(1))
+    let videoExts = ["mov", "MOV", "mp4", "MP4", "m4v", "M4V", "mkv", "MKV"]
+
+    // Step 1: Fast local lookup inside Photos Library bundle if readable
+    var candidateLibs: [String] = []
+    if let range = droppedPath.range(of: ".photoslibrary") {
+        candidateLibs.append(String(droppedPath[..<range.upperBound]))
+    }
+    let defaultLib = (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/Photos Library.photoslibrary")
+    if !candidateLibs.contains(defaultLib) {
+        candidateLibs.append(defaultLib)
+    }
+
+    for lib in candidateLibs {
+        let searchDirs = [
+            "\(lib)/resources/renders/\(firstChar)",
+            "\(lib)/originals/\(firstChar)",
+            "\(lib)/resources/derivatives/masters/\(firstChar)"
+        ]
+        for dir in searchDirs {
+            if let files = try? fm.contentsOfDirectory(atPath: dir) {
+                for f in files {
+                    let upperF = f.uppercased()
+                    guard upperF.hasPrefix(upperUuid) else { continue }
+                    let ext = (f as NSString).pathExtension
+                    if videoExts.contains(ext) {
+                        let full = (dir as NSString).appendingPathComponent(f)
+                        if fm.isReadableFile(atPath: full) {
+                            print("{\"resolved\":true,\"isVideo\":true,\"path\":\"\(jsonEscape(full))\"}")
+                            return 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 2: Official Apple Photos.framework lookup (works even for iCloud videos & macOS privacy sandbox)
+    let authSem = DispatchSemaphore(value: 0)
+    var authStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    if authStatus == .notDetermined {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            authStatus = status
+            authSem.signal()
+        }
+        _ = authSem.wait(timeout: .now() + 20)
+    }
+
+    guard authStatus == .authorized || authStatus == .limited else {
+        print("{\"resolved\":false,\"isVideo\":false,\"reason\":\"permission_denied\"}")
+        return 0
+    }
+
+    var matchedAsset: PHAsset? = nil
+    let directFetch = PHAsset.fetchAssets(withLocalIdentifiers: ["\(upperUuid)/L0/001", upperUuid], options: nil)
+    if directFetch.count > 0 {
+        matchedAsset = directFetch.firstObject
+    } else {
+        let allVideos = PHAsset.fetchAssets(with: .video, options: nil)
+        allVideos.enumerateObjects { asset, _, stop in
+            if asset.localIdentifier.uppercased().hasPrefix(upperUuid) {
+                matchedAsset = asset
+                stop.pointee = true
+            }
+        }
+    }
+
+    guard let asset = matchedAsset else {
+        print("{\"resolved\":false,\"isVideo\":false,\"reason\":\"asset_not_found\"}")
+        return 0
+    }
+
+    guard asset.mediaType == .video else {
+        print("{\"resolved\":false,\"isVideo\":false,\"reason\":\"is_actually_photo\"}")
+        return 0
+    }
+
+    let resources = PHAssetResource.assetResources(for: asset)
+    let chosen = resources.first(where: { $0.type == .fullSizeVideo })
+        ?? resources.first(where: { $0.type == .video })
+        ?? resources.first(where: { $0.type == .pairedVideo })
+
+    guard let videoResource = chosen else {
+        print("{\"resolved\":false,\"isVideo\":true,\"reason\":\"no_video_resource\"}")
+        return 0
+    }
+
+    let rawExt = (videoResource.originalFilename as NSString).pathExtension
+    let safeExt = rawExt.isEmpty ? "mov" : rawExt.lowercased()
+    try? fm.createDirectory(atPath: destDir, withIntermediateDirectories: true, attributes: nil)
+    let outName = videoResource.originalFilename.isEmpty ? "\(upperUuid).\(safeExt)" : videoResource.originalFilename
+    let outPath = (destDir as NSString).appendingPathComponent(outName)
+    let outUrl = URL(fileURLWithPath: outPath)
+    if fm.fileExists(atPath: outPath) {
+        print("{\"resolved\":true,\"isVideo\":true,\"path\":\"\(jsonEscape(outPath))\"}")
+        return 0
+    }
+
+    let exportSem = DispatchSemaphore(value: 0)
+    var exportError: Error? = nil
+    let opts = PHAssetResourceRequestOptions()
+    opts.isNetworkAccessAllowed = true
+    PHAssetResourceManager.default().writeData(for: videoResource, toFile: outUrl, options: opts) { err in
+        exportError = err
+        exportSem.signal()
+    }
+    let waitResult = exportSem.wait(timeout: .now() + 60)
+
+    if waitResult == .success && exportError == nil && fm.fileExists(atPath: outPath) {
+        print("{\"resolved\":true,\"isVideo\":true,\"path\":\"\(jsonEscape(outPath))\"}")
+        return 0
+    }
+
+    print("{\"resolved\":false,\"isVideo\":true,\"reason\":\"export_failed\"}")
+    return 0
+}
+
 let args = CommandLine.arguments
 if args.count < 2 || args[1] == "--help" || args[1] == "-h" {
-    print("Logi Pro macOS AVFoundation Helper v1.0 (probe | frame | image | audio)")
+    print("Logi Pro macOS AVFoundation Helper v1.1 (probe | frame | image | audio | resolve-photos)")
     exit(0)
 }
 
@@ -274,6 +395,9 @@ case "image":
 case "audio":
     guard args.count >= 4 else { exit(2) }
     exit(runExtractAudioWav(path: args[2], outWavPath: args[3]))
+case "resolve-photos":
+    guard args.count >= 5 else { exit(2) }
+    exit(runResolvePhotos(droppedPath: args[2], uuid: args[3], destDir: args[4]))
 default:
     writeStderr("Unknown subcommand: \(args[1])")
     exit(2)

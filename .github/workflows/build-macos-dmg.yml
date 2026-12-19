@@ -70,7 +70,7 @@ jobs:
             SWIFT_TARGET="x86_64-apple-macos12.0"
           fi
           swiftc -O -swift-version 5 -target "$SWIFT_TARGET" \
-            -framework AVFoundation -framework CoreMedia -framework CoreGraphics -framework ImageIO \
+            -framework AVFoundation -framework CoreMedia -framework CoreGraphics -framework ImageIO -framework Photos \
             packaging/macos/avhelper.swift \
             -o "$MACOS/tools/avhelper"
           chmod +x "$MACOS/tools/avhelper"

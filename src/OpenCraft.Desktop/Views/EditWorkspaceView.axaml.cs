@@ -121,7 +121,11 @@ public partial class EditWorkspaceView : UserControl
             AllowMultiple = true,
             FileTypeFilter =
             [
-                new FilePickerFileType("Tous les médias (incl. RAW Pro)") { Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.wmv", "*.gif", "*.nraw", "*.braw", "*.mxf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.tiff", "*.heic", "*.nef", "*.nrw", "*.dng", "*.arw", "*.cr3", "*.wav", "*.mp3", "*.aac", "*.flac", "*.ogg", "*.m4a"] }
+                new FilePickerFileType("Tous les médias (Vidéos, Photos, Audios)")
+                {
+                    Patterns = ["*.mp4", "*.mov", "*.mkv", "*.webm", "*.avi", "*.m4v", "*.wmv", "*.3gp", "*.qt", "*.mpg", "*.mpeg", "*.gif", "*.nraw", "*.braw", "*.mxf", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.tiff", "*.heic", "*.heif", "*.nef", "*.nrw", "*.dng", "*.arw", "*.cr3", "*.wav", "*.mp3", "*.aac", "*.flac", "*.ogg", "*.m4a"],
+                    AppleUniformTypeIdentifiers = ["public.movie", "public.audiovisual-content", "public.mpeg-4", "com.apple.quicktime-movie", "public.image", "public.audio"]
+                }
             ]
         });
         foreach (var f in files)
