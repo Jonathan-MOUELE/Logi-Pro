@@ -24,7 +24,7 @@ public sealed class SkiaFrameCompositor
 
     public void ClearImageCache()
     {
-        lock (_imageCache)
+        lock (_assetLock)
         {
             foreach (var img in _imageCache.Values) img.Dispose();
             _imageCache.Clear();

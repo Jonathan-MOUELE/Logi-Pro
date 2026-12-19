@@ -275,4 +275,16 @@ public sealed class V9ProSuiteTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void VideoPlayback60Fps_StreamCleanupAndPreviewBoundsAreSafe()
+    {
+        FfmpegBridge.StopActiveVideoStream();
+        FfmpegBridge.ClearCache();
+
+        var tl = new TimelineModel { Width = 3840, Height = 2160, Fps = 60.0, PreviewQuality = PreviewQuality.Half };
+        var (pw, ph) = SkiaFrameCompositor.GetPreviewDimensions(tl);
+        Assert.Equal(1280, pw);
+        Assert.Equal(720, ph);
+    }
 }

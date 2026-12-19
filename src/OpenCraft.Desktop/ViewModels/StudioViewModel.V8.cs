@@ -557,9 +557,9 @@ public sealed partial class StudioViewModel
                 _latestFrameJpeg = jData.ToArray();
             }
 
-            // Auto-save real project cover preview (thumbnail.png) when project has media/clips
+            // Auto-save real project cover preview (thumbnail.png) when paused/idle so 60fps playback has zero disk I/O jitter
             bool hasContent = snap.MediaBin.Count > 0 || snap.Timeline.Tracks.Any(t => t.Clips.Count > 0);
-            if (hasContent && !string.IsNullOrWhiteSpace(snap.FilePath) &&
+            if (!IsPlaying && hasContent && !string.IsNullOrWhiteSpace(snap.FilePath) &&
                 (DateTime.UtcNow - _lastDraftThumbSavedUtc).TotalSeconds > 3.0)
             {
                 _lastDraftThumbSavedUtc = DateTime.UtcNow;

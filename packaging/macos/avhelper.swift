@@ -1,7 +1,9 @@
 import Foundation
 import AVFoundation
 import CoreGraphics
+import CoreImage
 import CoreMedia
+import CoreVideo
 import ImageIO
 import Photos
 
@@ -372,9 +374,127 @@ func runResolvePhotos(droppedPath: String, uuid: String, destDir: String) -> Int
     return 0
 }
 
+func writeAllStdout(_ ptr: UnsafeRawPointer, count: Int) -> Bool {
+    var written = 0
+    while written < count {
+        let res = Darwin.write(STDOUT_FILENO, ptr.advanced(by: written), count - written)
+        if res <= 0 {
+            if res < 0 && errno == EINTR { continue }
+            return false
+        }
+        written += res
+    }
+    return true
+}
+
+func runStream(path: String, startSec: Double, targetW: Int, targetH: Int) -> Int32 {
+    signal(SIGPIPE, SIG_IGN)
+    let url = URL(fileURLWithPath: path)
+    let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+        writeStderr("No video track for stream")
+        return 1
+    }
+
+    do {
+        let reader = try AVAssetReader(asset: asset)
+        let clampedStart = max(0.0, startSec)
+        if clampedStart > 0.001 {
+            reader.timeRange = CMTimeRange(
+                start: CMTime(seconds: clampedStart, preferredTimescale: 600),
+                duration: CMTime.positiveInfinity
+            )
+        }
+
+        let outputSettings: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+        ]
+        let trackOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: outputSettings)
+        trackOutput.alwaysCopiesSampleData = false
+        guard reader.canAdd(trackOutput) else { return 2 }
+        reader.add(trackOutput)
+        guard reader.startReading() else { return 3 }
+
+        // Determine orientation from track preferredTransform (handles iPhone 9:16 portrait videos cleanly)
+        let t = videoTrack.preferredTransform
+        let orientation: CGImagePropertyOrientation
+        if abs(t.a) < 0.01 && t.b > 0.5 && t.c < -0.5 && abs(t.d) < 0.01 {
+            orientation = .right
+        } else if abs(t.a) < 0.01 && t.b < -0.5 && t.c > 0.5 && abs(t.d) < 0.01 {
+            orientation = .left
+        } else if t.a < -0.5 && abs(t.b) < 0.01 && abs(t.c) < 0.01 && t.d < -0.5 {
+            orientation = .down
+        } else {
+            orientation = .up
+        }
+
+        // Hardware Metal-backed CoreImage context + single reused RGBA8 frame buffer (zero per-frame alloc)
+        let ciContext = CIContext(options: [
+            .useSoftwareRenderer: false,
+            .cacheIntermediates: false
+        ])
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let outBounds = CGRect(x: 0, y: 0, width: targetW, height: targetH)
+        let blackBg = CIImage(color: CIColor.black).cropped(to: outBounds)
+        let rowBytes = targetW * 4
+        let byteCount = rowBytes * targetH
+        let rgbaBuffer = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 16)
+        defer { rgbaBuffer.deallocate() }
+        let yFlip = CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -CGFloat(targetH))
+
+        while reader.status == .reading, let sampleBuffer = trackOutput.copyNextSampleBuffer() {
+            autoreleasepool {
+                guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+                let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+                if !pts.isFinite { return }
+
+                var ciImg = CIImage(cvPixelBuffer: pixelBuffer)
+                if orientation != .up {
+                    ciImg = ciImg.oriented(orientation)
+                }
+
+                let srcExtent = ciImg.extent
+                let srcW = max(1.0, srcExtent.width)
+                let srcH = max(1.0, srcExtent.height)
+                let scale = min(CGFloat(targetW) / srcW, CGFloat(targetH) / srcH)
+                let drawW = srcW * scale
+                let drawH = srcH * scale
+                let tx = (CGFloat(targetW) - drawW) * 0.5 - srcExtent.origin.x * scale
+                let ty = (CGFloat(targetH) - drawH) * 0.5 - srcExtent.origin.y * scale
+
+                let scaled = ciImg.transformed(by: CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(translationX: tx, y: ty)))
+                let composed = scaled.composited(over: blackBg).transformed(by: yFlip)
+
+                ciContext.render(
+                    composed,
+                    toBitmap: rgbaBuffer,
+                    rowBytes: rowBytes,
+                    bounds: outBounds,
+                    format: .RGBA8,
+                    colorSpace: colorSpace
+                )
+
+                var ptsBits = pts.bitPattern.littleEndian
+                let okHdr = withUnsafeBytes(of: &ptsBits) { raw -> Bool in
+                    guard let p = raw.baseAddress else { return false }
+                    return writeAllStdout(p, count: 8)
+                }
+                if !okHdr || !writeAllStdout(rgbaBuffer, count: byteCount) {
+                    reader.cancelReading()
+                }
+            }
+            if reader.status == .cancelled { break }
+        }
+        return 0
+    } catch {
+        writeStderr("Stream error: \(error.localizedDescription)")
+        return 1
+    }
+}
+
 let args = CommandLine.arguments
 if args.count < 2 || args[1] == "--help" || args[1] == "-h" {
-    print("Logi Pro macOS AVFoundation Helper v1.1 (probe | frame | image | audio | resolve-photos)")
+    print("Logi Pro macOS AVFoundation Helper v1.2 (probe | frame | stream | image | audio | resolve-photos)")
     exit(0)
 }
 
@@ -388,6 +508,12 @@ case "frame":
     let w = max(16, Int(args[4]) ?? 640)
     let h = max(16, Int(args[5]) ?? 360)
     exit(runFrame(path: args[2], timeSec: t, targetW: w, targetH: h))
+case "stream":
+    guard args.count >= 6 else { exit(2) }
+    let t = Double(args[3]) ?? 0.0
+    let w = max(16, Int(args[4]) ?? 640)
+    let h = max(16, Int(args[5]) ?? 360)
+    exit(runStream(path: args[2], startSec: t, targetW: w, targetH: h))
 case "image":
     guard args.count >= 4 else { exit(2) }
     let maxDim = max(64, Int(args[3]) ?? 2048)

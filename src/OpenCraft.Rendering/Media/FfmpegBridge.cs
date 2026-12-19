@@ -27,10 +27,24 @@ public static class FfmpegBridge
     private static readonly ConcurrentDictionary<string, (byte[] Rgba, int W, int H)> FrameCache = new(StringComparer.Ordinal);
     private static readonly Queue<string> FrameCacheOrder = new();
     private static readonly object CacheLock = new();
-    private const int MaxCachedFrames = 36;
+    private const int MaxCachedFrames = 72;
+
+    private static readonly object StreamLock = new();
+    private static VideoStreamSession? _activeStream;
+    private static readonly ConcurrentDictionary<string, double> KnownVideoFps = new(StringComparer.Ordinal);
+
+    public static void StopActiveVideoStream()
+    {
+        lock (StreamLock)
+        {
+            _activeStream?.Dispose();
+            _activeStream = null;
+        }
+    }
 
     public static void ClearCache()
     {
+        StopActiveVideoStream();
         lock (CacheLock)
         {
             FrameCache.Clear();
@@ -228,6 +242,8 @@ public static class FfmpegBridge
                 }
             }
 
+            if (hasVideo && fps >= 1.0)
+                KnownVideoFps[filePath] = fps;
             return new MediaProbeResult(true, width, height, fps, duration, hasAudio, "OK", HasVideo: hasVideo);
         }
         catch (Exception ex)
@@ -271,6 +287,8 @@ public static class FfmpegBridge
             double dur = root.TryGetProperty("duration", out var dP) ? Math.Max(0.1, dP.GetDouble()) : 10.0;
             bool hasVideo = root.TryGetProperty("hasVideo", out var vP) && vP.GetBoolean();
             bool hasAudio = root.TryGetProperty("hasAudio", out var aP) && aP.GetBoolean();
+            if (ok && hasVideo && fps >= 1.0)
+                KnownVideoFps[filePath] = fps;
             return ok ? new MediaProbeResult(true, w, h, fps, dur, hasAudio, "AVFoundation", HasVideo: hasVideo) : null;
         }
         catch
@@ -373,8 +391,8 @@ public static class FfmpegBridge
     {
         if (!File.Exists(filePath)) return null;
 
-        int quantMs = (int)Math.Round(Math.Max(0, timeSeconds) * 30.0);
-        string cacheKey = $"{filePath}|{quantMs}|{targetWidth}x{targetHeight}";
+        int quantSlot = (int)Math.Round(Math.Max(0, timeSeconds) * 60.0);
+        string cacheKey = $"{filePath}|{quantSlot}|{targetWidth}x{targetHeight}";
         var info = new SKImageInfo(targetWidth, targetHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
 
         if (FrameCache.TryGetValue(cacheKey, out var cached))
@@ -384,6 +402,80 @@ public static class FfmpegBridge
         string? avHelper = ffmpeg == null ? FindMacAvHelperPath() : null;
         if (ffmpeg == null && avHelper == null) return null;
 
+        // Fast 60fps path: pull pre-decoded hardware frame from persistent streaming decoder (zero per-frame process spawn!)
+        byte[]? streamed = TryReadFromPersistentStream(filePath, timeSeconds, targetWidth, targetHeight, ffmpeg, avHelper);
+        if (streamed != null)
+        {
+            CacheDecodedFrame(cacheKey, streamed, targetWidth, targetHeight);
+            return SKImage.FromPixelCopy(info, streamed, targetWidth * 4);
+        }
+
+        // Single-frame fallback (e.g., thumbnail extraction or codec that exited early)
+        return DecodeSingleVideoFrameProcess(filePath, timeSeconds, targetWidth, targetHeight, cacheKey, info, ffmpeg, avHelper);
+    }
+
+    private static void CacheDecodedFrame(string cacheKey, byte[] buffer, int width, int height)
+    {
+        lock (CacheLock)
+        {
+            if (!FrameCache.ContainsKey(cacheKey))
+            {
+                FrameCache[cacheKey] = (buffer, width, height);
+                FrameCacheOrder.Enqueue(cacheKey);
+                while (FrameCacheOrder.Count > MaxCachedFrames)
+                {
+                    string oldest = FrameCacheOrder.Dequeue();
+                    FrameCache.TryRemove(oldest, out _);
+                }
+            }
+        }
+    }
+
+    private static byte[]? TryReadFromPersistentStream(
+        string filePath,
+        double timeSeconds,
+        int targetWidth,
+        int targetHeight,
+        string? ffmpeg,
+        string? avHelper)
+    {
+        // Only use persistent stream for real viewport sizes (not tiny thumbnails)
+        if (targetWidth < 240 || targetHeight < 135) return null;
+
+        VideoStreamSession? session;
+        lock (StreamLock)
+        {
+            bool compatible = _activeStream != null
+                && !_activeStream.IsClosed
+                && string.Equals(_activeStream.FilePath, filePath, StringComparison.Ordinal)
+                && _activeStream.Width == targetWidth
+                && _activeStream.Height == targetHeight
+                && timeSeconds >= _activeStream.LastServedPts - 0.12
+                && timeSeconds <= _activeStream.LastServedPts + 1.50;
+
+            if (!compatible)
+            {
+                _activeStream?.Dispose();
+                double sourceFps = KnownVideoFps.TryGetValue(filePath, out double f) && f >= 10.0 ? f : 60.0;
+                _activeStream = VideoStreamSession.Start(filePath, Math.Max(0, timeSeconds), targetWidth, targetHeight, sourceFps, ffmpeg, avHelper);
+            }
+            session = _activeStream;
+        }
+
+        if (session == null) return null;
+        return session.ReadFrameAt(timeSeconds, timeoutMs: 220);
+    }
+
+    private static SKImage? DecodeSingleVideoFrameProcess(
+        string filePath,
+        double timeSeconds,
+        int targetWidth,
+        int targetHeight,
+        string cacheKey,
+        SKImageInfo info,
+        string? ffmpeg,
+        string? avHelper)
+    {
         try
         {
             string ts = Math.Max(0, timeSeconds).ToString("0.###", CultureInfo.InvariantCulture);
@@ -437,24 +529,239 @@ public static class FfmpegBridge
 
             if (totalRead < expectedBytes) return null;
 
-            lock (CacheLock)
-            {
-                if (!FrameCache.ContainsKey(cacheKey))
-                {
-                    FrameCache[cacheKey] = (buffer, targetWidth, targetHeight);
-                    FrameCacheOrder.Enqueue(cacheKey);
-                    while (FrameCacheOrder.Count > MaxCachedFrames)
-                    {
-                        string oldest = FrameCacheOrder.Dequeue();
-                        FrameCache.TryRemove(oldest, out _);
-                    }
-                }
-            }
+            CacheDecodedFrame(cacheKey, buffer, targetWidth, targetHeight);
             return SKImage.FromPixelCopy(info, buffer, targetWidth * 4);
         }
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Persistent streaming hardware video decoder (Apple AVAssetReader VideoToolbox on macOS,
+    /// FFmpeg rawvideo pipe on Windows/Linux) with bounded 20-frame pre-decoded ring buffer for silky 60fps playback.
+    /// </summary>
+    private sealed class VideoStreamSession : IDisposable
+    {
+        private const int MaxBufferedFrames = 20;
+        private readonly object _queueLock = new();
+        private readonly Queue<(double Pts, byte[] Rgba)> _frames = new();
+        private readonly Process _process;
+        private readonly bool _hasPtsHeader;
+        private readonly double _startSec;
+        private readonly double _assumedFps;
+        private readonly int _frameBytes;
+        private byte[]? _lastServedFrame;
+        private bool _eof;
+        private volatile bool _disposed;
+
+        public string FilePath { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public double LastServedPts { get; private set; }
+        public bool IsClosed => _disposed || (_eof && _frames.Count == 0);
+
+        private VideoStreamSession(
+            string filePath,
+            double startSec,
+            int width,
+            int height,
+            double assumedFps,
+            Process process,
+            bool hasPtsHeader)
+        {
+            FilePath = filePath;
+            _startSec = startSec;
+            LastServedPts = startSec;
+            Width = width;
+            Height = height;
+            _assumedFps = Math.Clamp(assumedFps, 10.0, 120.0);
+            _frameBytes = width * height * 4;
+            _process = process;
+            _hasPtsHeader = hasPtsHeader;
+
+            var readerThread = new Thread(ReadLoop) { IsBackground = true, Name = "LogiPro.VideoStreamReader" };
+            readerThread.Start();
+        }
+
+        public static VideoStreamSession? Start(
+            string filePath,
+            double startSec,
+            int width,
+            int height,
+            double assumedFps,
+            string? ffmpeg,
+            string? avHelper)
+        {
+            try
+            {
+                bool useMacAvHelper = avHelper != null && (ffmpeg == null || OperatingSystem.IsMacOS());
+                string ts = Math.Max(0, startSec).ToString("0.###", CultureInfo.InvariantCulture);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = useMacAvHelper ? avHelper! : ffmpeg!,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+
+                if (useMacAvHelper)
+                {
+                    psi.ArgumentList.Add("stream");
+                    psi.ArgumentList.Add(filePath);
+                    psi.ArgumentList.Add(ts);
+                    psi.ArgumentList.Add(width.ToString(CultureInfo.InvariantCulture));
+                    psi.ArgumentList.Add(height.ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    psi.ArgumentList.Add("-ss");
+                    psi.ArgumentList.Add(ts);
+                    psi.ArgumentList.Add("-i");
+                    psi.ArgumentList.Add(filePath);
+                    psi.ArgumentList.Add("-an");
+                    psi.ArgumentList.Add("-sn");
+                    psi.ArgumentList.Add("-f");
+                    psi.ArgumentList.Add("rawvideo");
+                    psi.ArgumentList.Add("-pix_fmt");
+                    psi.ArgumentList.Add("rgba");
+                    psi.ArgumentList.Add("-vf");
+                    psi.ArgumentList.Add($"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+                    psi.ArgumentList.Add("pipe:1");
+                }
+
+                var proc = Process.Start(psi);
+                if (proc == null) return null;
+                // Drain stderr asynchronously so child never blocks on stderr pipe buffer
+                proc.BeginErrorReadLine();
+                return new VideoStreamSession(filePath, startSec, width, height, assumedFps, proc, hasPtsHeader: useMacAvHelper);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ReadLoop()
+        {
+            var stream = _process.StandardOutput.BaseStream;
+            byte[] ptsBuf = new byte[8];
+            long frameIndex = 0;
+
+            try
+            {
+                while (!_disposed)
+                {
+                    double pts;
+                    if (_hasPtsHeader)
+                    {
+                        if (!ReadExact(stream, ptsBuf, 8)) break;
+                        pts = BitConverter.Int64BitsToDouble(BitConverter.ToInt64(ptsBuf, 0));
+                    }
+                    else
+                    {
+                        pts = _startSec + frameIndex / _assumedFps;
+                    }
+
+                    byte[] rgba = new byte[_frameBytes];
+                    if (!ReadExact(stream, rgba, _frameBytes)) break;
+                    frameIndex++;
+
+                    lock (_queueLock)
+                    {
+                        while (!_disposed && _frames.Count >= MaxBufferedFrames)
+                            Monitor.Wait(_queueLock, 250);
+                        if (_disposed) break;
+                        _frames.Enqueue((pts, rgba));
+                        Monitor.PulseAll(_queueLock);
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                lock (_queueLock)
+                {
+                    _eof = true;
+                    Monitor.PulseAll(_queueLock);
+                }
+            }
+        }
+
+        private static bool ReadExact(Stream stream, byte[] buffer, int count)
+        {
+            int offset = 0;
+            while (offset < count)
+            {
+                int r = stream.Read(buffer, offset, count - offset);
+                if (r <= 0) return false;
+                offset += r;
+            }
+            return true;
+        }
+
+        public byte[]? ReadFrameAt(double targetSeconds, int timeoutMs)
+        {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            lock (_queueLock)
+            {
+                while (!_disposed)
+                {
+                    // Drop outdated frames older than targetSeconds (keeping the latest one <= target)
+                    while (_frames.Count > 1 && _frames.Peek().Pts < targetSeconds - 0.008)
+                    {
+                        var skipped = _frames.Dequeue();
+                        _lastServedFrame = skipped.Rgba;
+                        LastServedPts = skipped.Pts;
+                        Monitor.PulseAll(_queueLock);
+                    }
+
+                    if (_frames.Count > 0)
+                    {
+                        var next = _frames.Peek();
+                        // If next frame is at or past target (or close enough), consume it
+                        if (next.Pts <= targetSeconds + 0.035 || _lastServedFrame == null)
+                        {
+                            _frames.Dequeue();
+                            _lastServedFrame = next.Rgba;
+                            LastServedPts = next.Pts;
+                            Monitor.PulseAll(_queueLock);
+                            return next.Rgba;
+                        }
+                        // Target is slightly behind next frame — return held previous frame without stutter
+                        return _lastServedFrame;
+                    }
+
+                    if (_eof)
+                        return _lastServedFrame;
+
+                    int remaining = (int)(deadline - Environment.TickCount64);
+                    if (remaining <= 0)
+                        return _lastServedFrame;
+
+                    Monitor.Wait(_queueLock, Math.Min(remaining, 20));
+                }
+                return _lastServedFrame;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            lock (_queueLock)
+            {
+                _frames.Clear();
+                Monitor.PulseAll(_queueLock);
+            }
+            try
+            {
+                if (!_process.HasExited) _process.Kill(entireProcessTree: true);
+            }
+            catch { }
+            try { _process.Dispose(); } catch { }
         }
     }
 

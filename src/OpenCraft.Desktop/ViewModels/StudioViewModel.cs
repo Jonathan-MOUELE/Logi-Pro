@@ -252,6 +252,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 {
     private readonly SkiaFrameCompositor _compositor = new();
     private readonly DispatcherTimer _playbackTimer;
+    private readonly System.Diagnostics.Stopwatch _playbackClock = new();
+    private double _playbackStartSec;
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly WebcamCaptureService _webcam = new();
@@ -667,7 +669,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
         WireHardwareBridges();
 
-        _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _playbackTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         _playbackTimer.Tick += (_, _) => OnPlaybackTick();
 
         _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(15, AutoSaveIntervalSeconds)) };
@@ -1253,15 +1255,22 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     private void OnPlaybackTick()
     {
         var tl = Session.Project.Timeline;
-        double step = 1.0 / Math.Max(1.0, tl.Fps);
-        double next = tl.PlayheadSeconds + step;
+        double next = _playbackStartSec + _playbackClock.Elapsed.TotalSeconds;
         if (next >= tl.TotalDurationSeconds)
         {
-            if (LoopPlayback) next = 0;
+            if (LoopPlayback)
+            {
+                next = 0;
+                _playbackStartSec = 0;
+                _playbackClock.Restart();
+                FfmpegBridge.StopActiveVideoStream();
+            }
             else
             {
                 IsPlaying = false;
                 _playbackTimer.Stop();
+                _playbackClock.Stop();
+                FfmpegBridge.StopActiveVideoStream();
                 return;
             }
         }
@@ -1764,10 +1773,17 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     public void TogglePlayPause()
     {
         IsPlaying = !IsPlaying;
-        if (IsPlaying) _playbackTimer.Start();
+        if (IsPlaying)
+        {
+            _playbackStartSec = Session.Project.Timeline.PlayheadSeconds;
+            _playbackClock.Restart();
+            _playbackTimer.Start();
+        }
         else
         {
             _playbackTimer.Stop();
+            _playbackClock.Stop();
+            FfmpegBridge.StopActiveVideoStream();
             AudioMeterLeft = 0f;
             AudioMeterRight = 0f;
         }
@@ -2308,8 +2324,14 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
     // Timeline canvas callbacks
     public void ScrubTimeline(double timeSeconds)
     {
-        Session.Project.Timeline.PlayheadSeconds = Math.Max(0, timeSeconds);
-        TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(timeSeconds, Session.Project.Timeline.Fps);
+        double clamped = Math.Max(0, timeSeconds);
+        Session.Project.Timeline.PlayheadSeconds = clamped;
+        if (IsPlaying)
+        {
+            _playbackStartSec = clamped;
+            _playbackClock.Restart();
+        }
+        TimecodeDisplay = RationalTime.FormatSecondsAsTimecode(clamped, Session.Project.Timeline.Fps);
         TimelineUpdated?.Invoke(this, EventArgs.Empty);
         RenderCurrentFrame();
     }
@@ -2819,6 +2841,17 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         });
 
         MediaAsset? added = Session.Project.MediaBin.Count > beforeCount ? Session.Project.MediaBin[^1] : null;
+        if (wasTimelineEmpty && added != null && added.Kind == MediaKind.Video && probe.Success && probe.Fps >= 23.0)
+        {
+            // Auto-match project timeline FPS to the first imported video (e.g., 59.94/60fps -> 60fps!)
+            double matchedFps = probe.Fps >= 55.0 ? 60.0
+                : probe.Fps >= 45.0 ? 50.0
+                : probe.Fps >= 28.0 ? 30.0
+                : probe.Fps >= 24.5 ? 25.0
+                : 24.0;
+            Session.Project.Timeline.Fps = matchedFps;
+            ProjectFpsLabel = $"{matchedFps:F2} fps";
+        }
         if (autoPlaceIfEmpty && wasTimelineEmpty && added != null)
             Exec("timeline.add_clip", new { assetId = added.Id, startSeconds = 0.0 });
 

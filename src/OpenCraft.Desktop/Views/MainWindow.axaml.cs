@@ -360,10 +360,11 @@ public partial class MainWindow : Window
 
         vm.FrameRendered += (_, img) =>
         {
-            EditView.Viewport.SetFrame(img);
-            PhotoView.Viewport.SetFrame(img);
-            ColorView.Viewport.SetFrame(img);
-            EffectsView.Viewport.SetFrame(img);
+            // Update ONLY the currently active visible viewport (avoids 3 wasted GPU/CPU bitmap copies per frame at 60fps!)
+            if (vm.IsEditWorkspace) EditView.Viewport.SetFrame(img);
+            else if (vm.IsPhotoWorkspace) PhotoView.Viewport.SetFrame(img);
+            else if (vm.IsColorWorkspace) ColorView.Viewport.SetFrame(img);
+            else if (vm.IsEffectsWorkspace) EffectsView.Viewport.SetFrame(img);
             _cleanFeed?.UpdateFrame(img);
         };
 
