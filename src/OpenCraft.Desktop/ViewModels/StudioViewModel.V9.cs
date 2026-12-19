@@ -231,7 +231,7 @@ public sealed partial class StudioViewModel
             if (!string.IsNullOrWhiteSpace(asset.FilePath) && File.Exists(asset.FilePath))
             {
                 if (asset.Kind == MediaKind.Image)
-                    preview = SKImage.FromEncodedData(asset.FilePath);
+                    preview = FfmpegBridge.ImportAndDecodeImage(asset.FilePath, 1920);
                 else
                     preview = FfmpegBridge.DecodeVideoFrame(asset.FilePath, 0.25, 1280, 720);
             }
@@ -241,6 +241,7 @@ public sealed partial class StudioViewModel
             _sourcePreviewImage = preview;
             SourcePreviewLabel = $"Aperçu source : {asset.Name} ({asset.Width}×{asset.Height})";
             IsSourceMonitorPreviewActive = true;
+            OnPropertyChanged(nameof(ShowEmptyTimelinePrompt));
             RenderCurrentFrame();
             ShowToast($"Aperçu immédiat : {asset.Name}");
         }
@@ -254,6 +255,7 @@ public sealed partial class StudioViewModel
     private void ExitSourcePreview()
     {
         IsSourceMonitorPreviewActive = false;
+        OnPropertyChanged(nameof(ShowEmptyTimelinePrompt));
         _sourcePreviewImage?.Dispose();
         _sourcePreviewImage = null;
         RenderCurrentFrame();

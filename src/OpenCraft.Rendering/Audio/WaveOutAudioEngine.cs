@@ -549,13 +549,16 @@ public sealed class RealtimeAudioEngine : IDisposable
         if (ext == ".wav")
             return WavCodec.ReadFile(path).ToStereo(targetSampleRate);
 
-        string? ffmpeg = Media.FfmpegBridge.FindFfmpegPath();
-        if (string.IsNullOrWhiteSpace(ffmpeg))
-            throw new NotSupportedException($"Format « {ext} » requiert FFmpeg (absent). Convertissez en .wav ou installez FFmpeg.");
-
         string tmpWav = Path.Combine(Path.GetTempPath(), $"logipro_dec_{Guid.NewGuid():N}.wav");
         try
         {
+            string? ffmpeg = Media.FfmpegBridge.FindFfmpegPath();
+            if (string.IsNullOrWhiteSpace(ffmpeg))
+            {
+                if (Media.FfmpegBridge.TryExtractAudioWavWithMacAvHelper(path, tmpWav))
+                    return WavCodec.ReadFile(tmpWav).ToStereo(targetSampleRate);
+                throw new NotSupportedException($"Format « {ext} » requiert FFmpeg (absent). Convertissez en .wav ou installez FFmpeg.");
+            }
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpeg,

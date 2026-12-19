@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenCraft.Desktop.Controls;
 using OpenCraft.Desktop.Services;
@@ -13,6 +14,8 @@ namespace OpenCraft.Desktop.Views;
 public partial class MainWindow : Window
 {
     private CleanFeedWindow? _cleanFeed;
+    private readonly DispatcherTimer _externalDragWatchdog;
+    private DateTime _lastExternalDragUtc = DateTime.MinValue;
 
     public MainWindow()
     {
@@ -20,7 +23,16 @@ public partial class MainWindow : Window
         DataContextChanged += OnDataContextChanged;
         KeyDown += OnStudioKeyDown;
 
+        // Auto-expire watchdog so macOS AppKit / Finder drag overlays can NEVER stay stuck after drop/cancel
+        _externalDragWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        _externalDragWatchdog.Tick += (_, _) =>
+        {
+            if ((DateTime.UtcNow - _lastExternalDragUtc).TotalMilliseconds > 360)
+                ClearExternalDragUi();
+        };
+
         // 60fps In-Window Floating Drag & Drop Tunnel Tracking
+        AddHandler(InputElement.PointerPressedEvent, OnGlobalPointerPressed, RoutingStrategies.Tunnel);
         AddHandler(InputElement.PointerMovedEvent, OnGlobalPointerMoved, RoutingStrategies.Tunnel);
         AddHandler(InputElement.PointerReleasedEvent, OnGlobalPointerReleased, RoutingStrategies.Tunnel);
 
@@ -28,22 +40,46 @@ public partial class MainWindow : Window
         StudioDragDrop.DragMoved += OnInAppDragMoved;
         StudioDragDrop.DragEnded += OnInAppDragEnded;
 
-        // External OS Explorer File/Folder Drop Handlers
+        // External OS Explorer / macOS Finder File & Folder Drop Handlers
         AddHandler(DragDrop.DragEnterEvent, OnWindowDragEnter, RoutingStrategies.Bubble);
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOverTunnel, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver, RoutingStrategies.Bubble);
-        AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave, RoutingStrategies.Bubble);
+        AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave, RoutingStrategies.Tunnel | RoutingStrategies.Bubble);
         AddHandler(DragDrop.DropEvent, OnWindowDropTunnel, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DropEvent, OnWindowDrop, RoutingStrategies.Bubble);
+        Deactivated += (_, _) => ClearExternalDragUi();
 
         Closed += (_, _) =>
         {
+            _externalDragWatchdog.Stop();
             StudioDragDrop.DragStarted -= OnInAppDragStarted;
             StudioDragDrop.DragMoved -= OnInAppDragMoved;
             StudioDragDrop.DragEnded -= OnInAppDragEnded;
             _cleanFeed?.Close();
             (DataContext as IDisposable)?.Dispose();
         };
+    }
+
+    private void ClearExternalDragUi()
+    {
+        _externalDragWatchdog.Stop();
+        if (DataContext is StudioViewModel vm && vm.IsExternalFileDragActive)
+            vm.IsExternalFileDragActive = false;
+        ClearAllInAppPreviews();
+    }
+
+    private void TouchExternalDragWatchdog()
+    {
+        _lastExternalDragUtc = DateTime.UtcNow;
+        if (!_externalDragWatchdog.IsEnabled)
+            _externalDragWatchdog.Start();
+    }
+
+    private void OnGlobalPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        // Any normal mouse click means no external OS drag is active — dismiss any stuck overlay immediately
+        if (DataContext is StudioViewModel vm && vm.IsExternalFileDragActive)
+            ClearExternalDragUi();
     }
 
     private void OnTitleBarDragPressed(object? sender, PointerPressedEventArgs e)
@@ -70,12 +106,18 @@ public partial class MainWindow : Window
     // --- 60fps In-App Floating Drag & Drop Handlers ---
     private void OnGlobalPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (DataContext is StudioViewModel vm && vm.IsExternalFileDragActive && (DateTime.UtcNow - _lastExternalDragUtc).TotalMilliseconds > 150)
+            ClearExternalDragUi();
+
         if (StudioDragDrop.HandleWindowPointerMoved(this, e))
             e.Handled = true;
     }
 
     private void OnGlobalPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (DataContext is StudioViewModel vm && vm.IsExternalFileDragActive)
+            ClearExternalDragUi();
+
         if (StudioDragDrop.HandleWindowPointerReleased(this, e))
             e.Handled = true;
     }
@@ -196,11 +238,24 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- External OS Explorer File / Folder Drop Handlers ---
+    // --- External OS Explorer / macOS Finder File & Folder Drop Handlers ---
+    private bool IsOverAnyActiveViewport(Point winPos)
+    {
+        SkiaViewportControl[] viewports = [EditView.Viewport, PhotoView.Viewport, ColorView.Viewport, EffectsView.Viewport];
+        foreach (var vp in viewports)
+        {
+            if (TryGetLocalPointIfInside(vp, winPos, out _))
+                return true;
+        }
+        return false;
+    }
+
     private void OnWindowDragOverTunnel(object? sender, DragEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;
         if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
+
+        TouchExternalDragWatchdog();
 
         // If cursor is directly over the Timeline canvas, route straight to Timeline ghost preview!
         var winPos = e.GetPosition(this);
@@ -214,14 +269,14 @@ public partial class MainWindow : Window
         }
         EditView.TimelineCanvas.ClearDragPreview();
 
-        if (e.Source is SkiaViewportControl)
+        if (!vm.IsWelcomeHubOpen && IsOverAnyActiveViewport(winPos))
             vm.IsExternalFileDragActive = false;
     }
 
     private async void OnWindowDropTunnel(object? sender, DragEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;
-        vm.IsExternalFileDragActive = false;
+        ClearExternalDragUi();
 
         if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
         var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
@@ -232,15 +287,17 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             EditView.TimelineCanvas.HandleExternalDrop(tlPt, paths);
+            ClearExternalDragUi();
             return;
         }
         EditView.TimelineCanvas.ClearDragPreview();
 
-        if (!vm.IsWelcomeHubOpen && vm.IsPhotoWorkspace && TryGetLocalPointIfInside(PhotoView.Viewport, winPos, out _))
+        if (!vm.IsWelcomeHubOpen && IsOverAnyActiveViewport(winPos))
         {
             e.Handled = true;
-            PhotoView.Viewport.ClearDragPreview();
+            ClearExternalDragUi();
             await vm.HandleExternalDropAsync(paths);
+            ClearExternalDragUi();
         }
     }
 
@@ -250,10 +307,21 @@ public partial class MainWindow : Window
     private void UpdateWindowExternalDragOverlay(DragEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;
+        if (e.Handled) return;
 
         if (StudioDragDrop.HasExternalFiles(e.DataTransfer))
         {
+            TouchExternalDragWatchdog();
             e.DragEffects = DragDropEffects.Copy;
+
+            var winPos = e.GetPosition(this);
+            // Don't pop the full-window overlay over the top header bar or when an inline Viewport/Timeline target owns the drag
+            if (winPos.Y < 48 || (!vm.IsWelcomeHubOpen && (TryGetLocalPointIfInside(EditView.TimelineCanvas, winPos, out _) || IsOverAnyActiveViewport(winPos))))
+            {
+                vm.IsExternalFileDragActive = false;
+                return;
+            }
+
             var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
             vm.ExternalDragHint = paths.Count == 1
                 ? $"Importer « {Path.GetFileName(paths[0])} » (vidéo, photo, audio, .ocproj, .cube, .srt)"
@@ -263,21 +331,19 @@ public partial class MainWindow : Window
         else
         {
             e.DragEffects = DragDropEffects.None;
-            vm.IsExternalFileDragActive = false;
+            ClearExternalDragUi();
         }
     }
 
     private void OnWindowDragLeave(object? sender, DragEventArgs e)
     {
-        if (DataContext is StudioViewModel vm)
-            vm.IsExternalFileDragActive = false;
-        EditView.TimelineCanvas.ClearDragPreview();
+        ClearExternalDragUi();
     }
 
     private async void OnWindowDrop(object? sender, DragEventArgs e)
     {
         if (DataContext is not StudioViewModel vm) return;
-        vm.IsExternalFileDragActive = false;
+        ClearExternalDragUi();
 
         if (!StudioDragDrop.HasExternalFiles(e.DataTransfer)) return;
         var paths = StudioDragDrop.ExtractLocalPaths(e.DataTransfer);
@@ -285,6 +351,7 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         await vm.HandleExternalDropAsync(paths);
+        ClearExternalDragUi();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

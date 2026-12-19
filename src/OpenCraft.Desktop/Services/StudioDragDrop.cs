@@ -209,8 +209,20 @@ public static class StudioDragDrop
         {
             foreach (var item in items)
             {
-                if (item.TryGetLocalPath() is { } localPath && !string.IsNullOrWhiteSpace(localPath))
-                    result.Add(localPath);
+                string? raw = item.TryGetLocalPath();
+                if (string.IsNullOrWhiteSpace(raw) && item.Path is { IsFile: true } uri)
+                    raw = uri.LocalPath;
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+
+                // macOS Finder/Photos sometimes passes URL-escaped paths (%20, accented UTF-8)
+                string normalized = raw;
+                if (!File.Exists(normalized) && !Directory.Exists(normalized))
+                {
+                    string unescaped = Uri.UnescapeDataString(raw);
+                    if (File.Exists(unescaped) || Directory.Exists(unescaped))
+                        normalized = unescaped;
+                }
+                result.Add(normalized);
             }
         }
         return result;

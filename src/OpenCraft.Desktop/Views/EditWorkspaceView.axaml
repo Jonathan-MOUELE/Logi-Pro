@@ -552,7 +552,7 @@
                   <Button Classes="primary" Padding="8,2" FontSize="10.5" Content="Revenir à la timeline" Command="{Binding ExitSourcePreviewCommand}"/>
                 </StackPanel>
               </Border>
-              <Border IsVisible="{Binding IsTimelineEmpty}" Background="#11131B" BorderBrush="#242A3B" BorderThickness="1" CornerRadius="10"
+              <Border IsVisible="{Binding ShowEmptyTimelinePrompt}" Background="#11131B" BorderBrush="#242A3B" BorderThickness="1" CornerRadius="10"
                       Padding="24,18" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
                 <StackPanel Spacing="10" HorizontalAlignment="Center">
                   <ctrl:LucideIcon Icon="upload" Size="26" Brush="{DynamicResource AccentLightBrush}" HorizontalAlignment="Center"/>

@@ -230,4 +230,42 @@ public sealed class V9ProSuiteTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void MediaFormats_MacAndMobileVideosAreAlwaysDetectedAsVideoNeverPhoto()
+    {
+        // Case-insensitive & extended video containers (macOS/iPhone QuickTime .MOV, .MP4, .M4V, .3GP, .QT)
+        Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind("/Users/test/IMG_1234.MOV"));
+        Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind("/Users/test/clip.MP4"));
+        Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind("/Users/test/iphone.m4v"));
+        Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind("/Users/test/video.3gp"));
+        Assert.Equal(MediaKind.Image, MediaFormats.InferMediaKind("/Users/test/photo.HEIC"));
+        Assert.Equal(MediaKind.Audio, MediaFormats.InferMediaKind("/Users/test/voice.m4a"));
+
+        // Magic-byte sniffing: extensionless QuickTime / MP4 / MKV video files must be detected as Video, HEIC/PNG as Image
+        string tempDir = Path.Combine(Path.GetTempPath(), $"logipro_magic_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string qtNoExt = Path.Combine(tempDir, "iphone_video_noext");
+            File.WriteAllBytes(qtNoExt, [0x00, 0x00, 0x00, 0x14, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'q', (byte)'t', (byte)' ', (byte)' ', 0, 0, 0, 0]);
+            Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind(qtNoExt));
+
+            string mp4WrongExt = Path.Combine(tempDir, "misnamed.dat");
+            File.WriteAllBytes(mp4WrongExt, [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'m', (byte)'p', (byte)'4', (byte)'2', 0, 0, 0, 0]);
+            Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind(mp4WrongExt));
+
+            string mkvNoExt = Path.Combine(tempDir, "stream_mkv");
+            File.WriteAllBytes(mkvNoExt, [0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0xF7, 0x81]);
+            Assert.Equal(MediaKind.Video, MediaFormats.InferMediaKind(mkvNoExt));
+
+            string heicNoExt = Path.Combine(tempDir, "iphone_photo_noext");
+            File.WriteAllBytes(heicNoExt, [0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'h', (byte)'e', (byte)'i', (byte)'c', 0, 0, 0, 0]);
+            Assert.Equal(MediaKind.Image, MediaFormats.InferMediaKind(heicNoExt));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

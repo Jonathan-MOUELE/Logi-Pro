@@ -50,20 +50,96 @@ public enum AspectRatioPreset
 public static class MediaFormats
 {
     public static readonly string[] VideoExtensions =
-        [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mts", ".m2ts", ".flv", ".ts", ".gif", ".nraw", ".braw", ".r3d", ".mxf", ".crm"];
+        [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mts", ".m2ts", ".flv", ".ts", ".gif", ".nraw", ".braw", ".r3d", ".mxf", ".crm", ".3gp", ".3g2", ".qt", ".mpg", ".mpeg", ".vob", ".ogv", ".dv", ".hevc", ".h264", ".h265", ".asf", ".f4v", ".rmvb"];
 
     public static readonly string[] ImageExtensions =
-        [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".ico", ".nef", ".nrw", ".dng", ".arw", ".cr3", ".cr2", ".rw2", ".orf", ".gpr"];
+        [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".heif", ".ico", ".nef", ".nrw", ".dng", ".arw", ".cr3", ".cr2", ".rw2", ".orf", ".gpr"];
 
     public static readonly string[] AudioExtensions =
-        [".wav", ".mp3", ".aac", ".flac", ".ogg", ".m4a"];
+        [".wav", ".mp3", ".aac", ".flac", ".ogg", ".m4a", ".aiff", ".aif", ".opus", ".wma"];
 
     public static MediaKind InferMediaKind(string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath)) return MediaKind.Video;
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
-        if (ImageExtensions.Contains(ext)) return MediaKind.Image;
+        if (VideoExtensions.Contains(ext)) return MediaKind.Video;
         if (AudioExtensions.Contains(ext)) return MediaKind.Audio;
+
+        // Sniff file magic bytes when the file exists so misnamed or extensionless macOS/iPhone videos
+        // (MP4/QuickTime MOV/M4V/MKV/WebM/AVI) are NEVER misclassified as static photos.
+        if (File.Exists(filePath) && TrySniffMagicBytesKind(filePath, out var sniffed))
+            return sniffed;
+
+        if (ImageExtensions.Contains(ext)) return MediaKind.Image;
         return MediaKind.Video;
+    }
+
+    public static bool TrySniffMagicBytesKind(string filePath, out MediaKind kind)
+    {
+        kind = MediaKind.Video;
+        try
+        {
+            Span<byte> hdr = stackalloc byte[16];
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            int read = fs.Read(hdr);
+            if (read < 12) return false;
+
+            // ISO Base Media File Format (MP4, MOV, M4V, 3GP, HEIC/HEIF)
+            if (hdr[4] == (byte)'f' && hdr[5] == (byte)'t' && hdr[6] == (byte)'y' && hdr[7] == (byte)'p')
+            {
+                string brand = System.Text.Encoding.ASCII.GetString(hdr.Slice(8, 4));
+                if (brand is "heic" or "heix" or "hevc" or "mif1" or "msf1" or "avif")
+                {
+                    // Note: 'hevc' brand can be HEIF image sequence or video; trust .heic/.heif as image, others as video
+                    string ext = Path.GetExtension(filePath).ToLowerInvariant();
+                    kind = (brand == "hevc" && ext is not ".heic" and not ".heif") ? MediaKind.Video : MediaKind.Image;
+                    return true;
+                }
+                if (brand is "M4A " or "M4B ")
+                {
+                    kind = MediaKind.Audio;
+                    return true;
+                }
+                // qt  , mp41, mp42, isom, iso2, M4V , avc1, 3gp4, 3gp5, f4v , mmp4, etc.
+                kind = MediaKind.Video;
+                return true;
+            }
+
+            // QuickTime legacy header (wide / moov / mdat / free)
+            if ((hdr[4] == (byte)'m' && hdr[5] == (byte)'o' && hdr[6] == (byte)'o' && hdr[7] == (byte)'v') ||
+                (hdr[4] == (byte)'w' && hdr[5] == (byte)'i' && hdr[6] == (byte)'d' && hdr[7] == (byte)'e'))
+            {
+                kind = MediaKind.Video;
+                return true;
+            }
+
+            // Matroska / WebM (EBML)
+            if (hdr[0] == 0x1A && hdr[1] == 0x45 && hdr[2] == 0xDF && hdr[3] == 0xA3)
+            {
+                kind = MediaKind.Video;
+                return true;
+            }
+
+            // RIFF container (AVI video, WAVE audio, WEBP image)
+            if (hdr[0] == (byte)'R' && hdr[1] == (byte)'I' && hdr[2] == (byte)'F' && hdr[3] == (byte)'F')
+            {
+                string form = System.Text.Encoding.ASCII.GetString(hdr.Slice(8, 4));
+                if (form == "AVI ") { kind = MediaKind.Video; return true; }
+                if (form == "WAVE") { kind = MediaKind.Audio; return true; }
+                if (form == "WEBP") { kind = MediaKind.Image; return true; }
+            }
+
+            // PNG / JPEG / BMP
+            if (hdr[0] == 0x89 && hdr[1] == 0x50 && hdr[2] == 0x4E && hdr[3] == 0x47) { kind = MediaKind.Image; return true; }
+            if (hdr[0] == 0xFF && hdr[1] == 0xD8 && hdr[2] == 0xFF) { kind = MediaKind.Image; return true; }
+            if (hdr[0] == (byte)'B' && hdr[1] == (byte)'M') { kind = MediaKind.Image; return true; }
+
+            // FLAC / OGG / MP3 ID3
+            if (hdr[0] == (byte)'f' && hdr[1] == (byte)'L' && hdr[2] == (byte)'a' && hdr[3] == (byte)'C') { kind = MediaKind.Audio; return true; }
+            if (hdr[0] == (byte)'I' && hdr[1] == (byte)'D' && hdr[2] == (byte)'3') { kind = MediaKind.Audio; return true; }
+        }
+        catch { }
+        return false;
     }
 
     public static (int Width, int Height, string Label) GetResolution(AspectRatioPreset preset) => preset switch

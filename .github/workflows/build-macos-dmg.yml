@@ -62,7 +62,21 @@ jobs:
           APP="build_mac/Logi Pro.app"
           MACOS="$APP/Contents/MacOS"
           RES="$APP/Contents/Resources"
-          mkdir -p "$MACOS" "$RES" build_cli
+          mkdir -p "$MACOS/tools" "$RES" build_cli
+
+          # Compile native macOS AVFoundation hardware video/audio/HEIC helper (zero FFmpeg needed!)
+          SWIFT_TARGET="arm64-apple-macos12.0"
+          if [[ "$RID" == "osx-x64" ]]; then
+            SWIFT_TARGET="x86_64-apple-macos12.0"
+          fi
+          swiftc -O -swift-version 5 -target "$SWIFT_TARGET" \
+            -framework AVFoundation -framework CoreMedia -framework CoreGraphics -framework ImageIO \
+            packaging/macos/avhelper.swift \
+            -o "$MACOS/tools/avhelper"
+          chmod +x "$MACOS/tools/avhelper"
+          if [[ "$RID" == "osx-arm64" || "$(uname -m)" == "x86_64" ]]; then
+            "$MACOS/tools/avhelper" --help
+          fi
 
           dotnet publish src/OpenCraft.Desktop/OpenCraft.Desktop.csproj \
             -c Release -r "$RID" --self-contained true \

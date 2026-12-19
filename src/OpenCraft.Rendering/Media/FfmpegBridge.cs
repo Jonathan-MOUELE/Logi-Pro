@@ -9,7 +9,15 @@ using SkiaSharp;
 
 namespace OpenCraft.Rendering.Media;
 
-public sealed record MediaProbeResult(bool Success, int Width, int Height, double Fps, double DurationSeconds, bool HasAudio, string Message);
+public sealed record MediaProbeResult(
+    bool Success,
+    int Width,
+    int Height,
+    double Fps,
+    double DurationSeconds,
+    bool HasAudio,
+    string Message,
+    bool HasVideo = true);
 
 /// <summary>
 /// Cross-platform FFmpeg / FFprobe bridge for Windows and macOS native builds, with graceful fallback when FFmpeg is absent.
@@ -54,6 +62,24 @@ public static class FfmpegBridge
     }
 
     public static bool IsFfmpegAvailable => FindFfmpegPath() != null;
+
+    public static string? FindMacAvHelperPath()
+    {
+        if (!OperatingSystem.IsMacOS()) return null;
+        string[] candidates =
+        [
+            Path.Combine(AppContext.BaseDirectory, "tools", "avhelper"),
+            Path.Combine(AppContext.BaseDirectory, "avhelper")
+        ];
+        foreach (string c in candidates)
+        {
+            if (File.Exists(c)) return c;
+        }
+        return null;
+    }
+
+    public static bool IsNativeMacVideoAvailable => FindMacAvHelperPath() != null;
+    public static bool IsVideoDecodingAvailable => IsFfmpegAvailable || IsNativeMacVideoAvailable;
 
     private static string? FindExecutable(string fileName)
     {
@@ -119,22 +145,30 @@ public static class FfmpegBridge
     public static async Task<MediaProbeResult> ProbeMediaAsync(string filePath, CancellationToken ct = default)
     {
         if (!File.Exists(filePath))
-            return new MediaProbeResult(false, 1920, 1080, 30, 5, false, "Fichier introuvable.");
+            return new MediaProbeResult(false, 1920, 1080, 30, 5, false, "Fichier introuvable.", HasVideo: false);
 
-        if (MediaFormats.InferMediaKind(filePath) == MediaKind.Image)
+        var inferredKind = MediaFormats.InferMediaKind(filePath);
+        if (inferredKind == MediaKind.Image)
         {
             try
             {
                 using var codec = SKCodec.Create(filePath);
                 if (codec != null)
-                    return new MediaProbeResult(true, codec.Info.Width, codec.Info.Height, 30, 5.0, false, "Image analysée nativement.");
+                    return new MediaProbeResult(true, codec.Info.Width, codec.Info.Height, 30, 5.0, false, "Image analysée nativement.", HasVideo: false);
             }
             catch { }
         }
 
+        // On macOS, prefer native AVFoundation helper when ffprobe is absent (or always for instant Apple Silicon probe)
         string? ffprobe = FindFfprobePath();
+        if (ffprobe == null && FindMacAvHelperPath() is { } avHelper)
+        {
+            var macProbe = await ProbeWithMacAvHelperAsync(avHelper, filePath, ct);
+            if (macProbe != null) return macProbe;
+        }
+
         if (ffprobe == null)
-            return new MediaProbeResult(false, 1920, 1080, 30, 10, false, "ffprobe non détecté ; dimensions par défaut utilisées.");
+            return new MediaProbeResult(false, 1920, 1080, 30, inferredKind == MediaKind.Image ? 5.0 : 10.0, inferredKind is MediaKind.Video or MediaKind.Audio, "ffprobe non détecté ; dimensions par défaut utilisées.", HasVideo: inferredKind == MediaKind.Video);
 
         try
         {
@@ -156,7 +190,7 @@ public static class FfmpegBridge
 
             using var proc = Process.Start(psi);
             if (proc == null)
-                return new MediaProbeResult(false, 1920, 1080, 30, 10, false, "Échec démarrage ffprobe.");
+                return new MediaProbeResult(false, 1920, 1080, 30, 10, false, "Échec démarrage ffprobe.", HasVideo: inferredKind == MediaKind.Video);
 
             string json = await proc.StandardOutput.ReadToEndAsync(ct);
             await proc.WaitForExitAsync(ct);
@@ -165,6 +199,7 @@ public static class FfmpegBridge
             int width = 1920, height = 1080;
             double fps = 30.0, duration = 10.0;
             bool hasAudio = false;
+            bool hasVideo = false;
 
             if (doc.RootElement.TryGetProperty("format", out var fmt) &&
                 fmt.TryGetProperty("duration", out var durProp) &&
@@ -180,6 +215,7 @@ public static class FfmpegBridge
                     string? codecType = s.TryGetProperty("codec_type", out var ctProp) ? ctProp.GetString() : null;
                     if (codecType == "video")
                     {
+                        hasVideo = true;
                         if (s.TryGetProperty("width", out var wp)) width = wp.GetInt32();
                         if (s.TryGetProperty("height", out var hp)) height = hp.GetInt32();
                         if (s.TryGetProperty("r_frame_rate", out var rfp))
@@ -192,11 +228,54 @@ public static class FfmpegBridge
                 }
             }
 
-            return new MediaProbeResult(true, width, height, fps, duration, hasAudio, "OK");
+            return new MediaProbeResult(true, width, height, fps, duration, hasAudio, "OK", HasVideo: hasVideo);
         }
         catch (Exception ex)
         {
-            return new MediaProbeResult(false, 1920, 1080, 30, 10, false, ex.Message);
+            if (FindMacAvHelperPath() is { } avFallback)
+            {
+                var macProbe = await ProbeWithMacAvHelperAsync(avFallback, filePath, ct);
+                if (macProbe != null) return macProbe;
+            }
+            return new MediaProbeResult(false, 1920, 1080, 30, 10, false, ex.Message, HasVideo: inferredKind == MediaKind.Video);
+        }
+    }
+
+    private static async Task<MediaProbeResult?> ProbeWithMacAvHelperAsync(string avHelper, string filePath, CancellationToken ct)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = avHelper,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("probe");
+            psi.ArgumentList.Add(filePath);
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return null;
+            string json = await proc.StandardOutput.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct);
+            if (string.IsNullOrWhiteSpace(json)) return null;
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            bool ok = root.TryGetProperty("ok", out var okP) && okP.GetBoolean();
+            int w = root.TryGetProperty("width", out var wP) ? Math.Max(16, wP.GetInt32()) : 1920;
+            int h = root.TryGetProperty("height", out var hP) ? Math.Max(16, hP.GetInt32()) : 1080;
+            double fps = root.TryGetProperty("fps", out var fP) ? Math.Clamp(fP.GetDouble(), 1.0, 240.0) : 30.0;
+            double dur = root.TryGetProperty("duration", out var dP) ? Math.Max(0.1, dP.GetDouble()) : 10.0;
+            bool hasVideo = root.TryGetProperty("hasVideo", out var vP) && vP.GetBoolean();
+            bool hasAudio = root.TryGetProperty("hasAudio", out var aP) && aP.GetBoolean();
+            return ok ? new MediaProbeResult(true, w, h, fps, dur, hasAudio, "AVFoundation", HasVideo: hasVideo) : null;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -224,8 +303,70 @@ public static class FfmpegBridge
         }
         catch { }
 
+        // On macOS, decode HEIC/HEIF/DNG/RAW natively via Apple ImageIO helper
+        if (FindMacAvHelperPath() is { } avHelper)
+        {
+            var macImg = DecodeImageWithMacAvHelper(avHelper, filePath, maxDimension);
+            if (macImg != null) return macImg;
+        }
+
         // Fallback via FFmpeg for HEIC, TIFF, animated GIF frame, etc.
         return DecodeVideoFrame(filePath, 0, Math.Min(1920, maxDimension), Math.Min(1080, maxDimension));
+    }
+
+    private static SKImage? DecodeImageWithMacAvHelper(string avHelper, string filePath, int maxDimension)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = avHelper,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("image");
+            psi.ArgumentList.Add(filePath);
+            psi.ArgumentList.Add(Math.Clamp(maxDimension, 64, 4096).ToString(CultureInfo.InvariantCulture));
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return null;
+
+            var stream = proc.StandardOutput.BaseStream;
+            byte[] hdr = new byte[8];
+            int hr = 0;
+            while (hr < 8)
+            {
+                int r = stream.Read(hdr, hr, 8 - hr);
+                if (r <= 0) break;
+                hr += r;
+            }
+            if (hr < 8) return null;
+
+            int w = BitConverter.ToInt32(hdr, 0);
+            int h = BitConverter.ToInt32(hdr, 4);
+            if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null;
+
+            int expectedBytes = w * h * 4;
+            byte[] buffer = new byte[expectedBytes];
+            int totalRead = 0;
+            while (totalRead < expectedBytes)
+            {
+                int r = stream.Read(buffer, totalRead, expectedBytes - totalRead);
+                if (r <= 0) break;
+                totalRead += r;
+            }
+            proc.WaitForExit(5000);
+            if (totalRead < expectedBytes) return null;
+
+            var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+            return SKImage.FromPixelCopy(info, buffer, w * 4);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static SKImage? DecodeVideoFrame(string filePath, double timeSeconds, int targetWidth, int targetHeight)
@@ -240,32 +381,44 @@ public static class FfmpegBridge
             return SKImage.FromPixelCopy(info, cached.Rgba, targetWidth * 4);
 
         string? ffmpeg = FindFfmpegPath();
-        if (ffmpeg == null) return null;
+        string? avHelper = ffmpeg == null ? FindMacAvHelperPath() : null;
+        if (ffmpeg == null && avHelper == null) return null;
 
         try
         {
             string ts = Math.Max(0, timeSeconds).ToString("0.###", CultureInfo.InvariantCulture);
             var psi = new ProcessStartInfo
             {
-                FileName = ffmpeg,
+                FileName = ffmpeg ?? avHelper!,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            psi.ArgumentList.Add("-ss");
-            psi.ArgumentList.Add(ts);
-            psi.ArgumentList.Add("-i");
-            psi.ArgumentList.Add(filePath);
-            psi.ArgumentList.Add("-frames:v");
-            psi.ArgumentList.Add("1");
-            psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add("rawvideo");
-            psi.ArgumentList.Add("-pix_fmt");
-            psi.ArgumentList.Add("rgba");
-            psi.ArgumentList.Add("-vf");
-            psi.ArgumentList.Add($"scale={targetWidth}:{targetHeight}:force_original_aspect_ratio=decrease,pad={targetWidth}:{targetHeight}:(ow-iw)/2:(oh-ih)/2");
-            psi.ArgumentList.Add("pipe:1");
+            if (ffmpeg != null)
+            {
+                psi.ArgumentList.Add("-ss");
+                psi.ArgumentList.Add(ts);
+                psi.ArgumentList.Add("-i");
+                psi.ArgumentList.Add(filePath);
+                psi.ArgumentList.Add("-frames:v");
+                psi.ArgumentList.Add("1");
+                psi.ArgumentList.Add("-f");
+                psi.ArgumentList.Add("rawvideo");
+                psi.ArgumentList.Add("-pix_fmt");
+                psi.ArgumentList.Add("rgba");
+                psi.ArgumentList.Add("-vf");
+                psi.ArgumentList.Add($"scale={targetWidth}:{targetHeight}:force_original_aspect_ratio=decrease,pad={targetWidth}:{targetHeight}:(ow-iw)/2:(oh-ih)/2");
+                psi.ArgumentList.Add("pipe:1");
+            }
+            else
+            {
+                psi.ArgumentList.Add("frame");
+                psi.ArgumentList.Add(filePath);
+                psi.ArgumentList.Add(ts);
+                psi.ArgumentList.Add(targetWidth.ToString(CultureInfo.InvariantCulture));
+                psi.ArgumentList.Add(targetHeight.ToString(CultureInfo.InvariantCulture));
+            }
 
             using var proc = Process.Start(psi);
             if (proc == null) return null;
@@ -280,7 +433,7 @@ public static class FfmpegBridge
                 if (read <= 0) break;
                 totalRead += read;
             }
-            proc.WaitForExit(4000);
+            proc.WaitForExit(5000);
 
             if (totalRead < expectedBytes) return null;
 
@@ -302,6 +455,32 @@ public static class FfmpegBridge
         catch
         {
             return null;
+        }
+    }
+
+    public static bool TryExtractAudioWavWithMacAvHelper(string sourcePath, string outWavPath)
+    {
+        string? avHelper = FindMacAvHelperPath();
+        if (avHelper == null || !File.Exists(sourcePath)) return false;
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = avHelper,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("audio");
+            psi.ArgumentList.Add(sourcePath);
+            psi.ArgumentList.Add(outWavPath);
+            using var proc = Process.Start(psi);
+            proc?.WaitForExit(15000);
+            return File.Exists(outWavPath) && new FileInfo(outWavPath).Length > 44;
+        }
+        catch
+        {
+            return false;
         }
     }
 

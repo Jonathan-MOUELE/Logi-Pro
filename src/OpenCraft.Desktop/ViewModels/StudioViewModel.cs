@@ -588,6 +588,8 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         new("Photo JPEG Web", "JPEG haute qualité 95%", ExportFormat.Jpeg, 1920, 1080, 30, 0, "jpeg")
     ];
 
+    public bool ShowEmptyTimelinePrompt => IsTimelineEmpty && !IsSourceMonitorPreviewActive;
+
     public bool IsEditWorkspace => ActiveWorkspace == WorkspaceTab.Edit;
     public bool IsPhotoWorkspace => ActiveWorkspace == WorkspaceTab.Photo;
     public bool IsColorWorkspace => ActiveWorkspace == WorkspaceTab.Color;
@@ -678,7 +680,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         CommandCount = Session.Registry.GetAllDescriptors().Count;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
             ? "FFmpeg prêt (MP4/MOV/WebM)"
-            : "Export PNG/JPEG natif (FFmpeg absent)";
+            : FfmpegBridge.IsNativeMacVideoAvailable
+                ? "Moteur Vidéo macOS (AVFoundation)"
+                : "Export PNG/JPEG natif (FFmpeg absent)";
 
         ExportOutputPath = Session.Project.ExportSettings.OutputPath;
         InitializeV8Systems();
@@ -919,6 +923,7 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
             ExportWidth = p.Timeline.Width;
             ExportHeight = p.Timeline.Height;
             IsTimelineEmpty = p.Timeline.Tracks.Sum(t => t.Clips.Count) == 0;
+            OnPropertyChanged(nameof(ShowEmptyTimelinePrompt));
 
             for (int i = 0; i < AspectRatioOptions.Count; i++)
                 if (AspectRatioOptions[i].Preset == p.Timeline.AspectRatio) { SelectedAspectIndex = i; break; }
@@ -938,9 +943,12 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
                         Id = m.Id,
                         Name = m.Name,
                         Subtitle = $"{m.Width}×{m.Height} • {m.DurationSeconds:F1}s",
-                        DurationLabel = m.Kind == MediaKind.Image
-                            ? "PHOTO"
-                            : TimeSpan.FromSeconds(Math.Max(0, m.DurationSeconds)).ToString(@"mm\:ss"),
+                        DurationLabel = m.Kind switch
+                        {
+                            MediaKind.Image => "PHOTO",
+                            MediaKind.Audio => $"♪ {TimeSpan.FromSeconds(Math.Max(0, m.DurationSeconds)):mm\\:ss}",
+                            _ => $"▶ {TimeSpan.FromSeconds(Math.Max(0, m.DurationSeconds)):mm\\:ss}"
+                        },
                         Kind = m.Kind
                     };
                     MediaItems.Add(item);
@@ -1975,7 +1983,9 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         FfmpegBridge.CustomFfmpegPath = path;
         FfmpegStatusText = FfmpegBridge.IsFfmpegAvailable
             ? "FFmpeg prêt (MP4/MOV/WebM)"
-            : "Export PNG/JPEG natif (FFmpeg absent)";
+            : FfmpegBridge.IsNativeMacVideoAvailable
+                ? "Moteur Vidéo macOS (AVFoundation)"
+                : "Export PNG/JPEG natif (FFmpeg absent)";
         ShowToast("FFmpeg configuré — export MP4/MOV/WebM activé");
     }
 
@@ -2490,58 +2500,78 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
 
     public async Task HandleTimelineExternalFilesDropAsync(IReadOnlyList<string> paths, string? targetTrackId, double dropSeconds)
     {
-        var files = ExpandDroppedPaths(paths);
-        double cursorSec = Math.Max(0, dropSeconds);
-        int placed = 0;
-
-        foreach (string file in files)
+        IsExternalFileDragActive = false;
+        try
         {
-            if (await TryHandleSpecialFileDropAsync(file)) continue;
-            var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: false);
-            if (added != null)
+            var files = ExpandDroppedPaths(paths);
+            double cursorSec = Math.Max(0, dropSeconds);
+            int placed = 0;
+
+            foreach (string file in files)
             {
-                string? resolvedTrackId = ResolveCompatibleTrackId(targetTrackId, added.Kind);
-                Exec("timeline.add_clip", new { assetId = added.Id, trackId = resolvedTrackId, startSeconds = cursorSec });
-                cursorSec += Math.Max(0.5, added.DurationSeconds);
-                placed++;
+                if (await TryHandleSpecialFileDropAsync(file)) continue;
+                var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: false);
+                if (added != null)
+                {
+                    string? resolvedTrackId = ResolveCompatibleTrackId(targetTrackId, added.Kind);
+                    Exec("timeline.add_clip", new { assetId = added.Id, trackId = resolvedTrackId, startSeconds = cursorSec });
+                    cursorSec += Math.Max(0.5, added.DurationSeconds);
+                    placed++;
+                }
+            }
+
+            if (placed > 0)
+            {
+                IsWelcomeHubOpen = false;
+                ShowToast(placed == 1 ? "Média importé et déposé sur la timeline" : $"{placed} médias déposés sur la timeline");
             }
         }
-
-        if (placed > 0)
+        finally
         {
-            IsWelcomeHubOpen = false;
-            ShowToast(placed == 1 ? "Média importé et déposé sur la timeline" : $"{placed} médias déposés sur la timeline");
+            IsExternalFileDragActive = false;
         }
     }
 
     public async Task HandleExternalDropAsync(IReadOnlyList<string> paths)
     {
-        var files = ExpandDroppedPaths(paths);
-        int imported = 0;
-
-        foreach (string file in files)
+        IsExternalFileDragActive = false;
+        try
         {
-            if (await TryHandleSpecialFileDropAsync(file)) continue;
+            var files = ExpandDroppedPaths(paths);
+            int imported = 0;
+            bool anyVideoImported = false;
 
-            if (ActiveWorkspace == WorkspaceTab.Photo && !IsWelcomeHubOpen)
+            foreach (string file in files)
             {
+                if (await TryHandleSpecialFileDropAsync(file)) continue;
+
                 var kind = MediaFormats.InferMediaKind(file);
-                if (kind == MediaKind.Image)
+                if (ActiveWorkspace == WorkspaceTab.Photo && !IsWelcomeHubOpen && kind == MediaKind.Image)
                 {
                     OpenPhotoImageFile(file);
                     imported++;
                     continue;
                 }
+
+                var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: true);
+                if (added != null)
+                {
+                    imported++;
+                    if (added.Kind == MediaKind.Video) anyVideoImported = true;
+                }
             }
 
-            var added = await ImportMediaFileCoreAsync(file, autoPlaceIfEmpty: true);
-            if (added != null) imported++;
+            if (imported > 0)
+            {
+                IsWelcomeHubOpen = false;
+                if (anyVideoImported && ActiveWorkspace == WorkspaceTab.Photo)
+                    ActiveWorkspace = WorkspaceTab.Edit;
+                ShowToast(imported == 1 ? $"« {Path.GetFileName(files[0])} » importé" : $"{imported} fichiers importés");
+            }
         }
-
-        if (imported > 0)
+        finally
         {
-            IsWelcomeHubOpen = false;
-            ShowToast(imported == 1 ? $"« {Path.GetFileName(files[0])} » importé" : $"{imported} fichiers importés");
+            IsExternalFileDragActive = false;
         }
     }
 
@@ -2738,12 +2768,26 @@ public sealed partial class StudioViewModel : ObservableObject, IDisposable
         }
 
         var probe = await FfmpegBridge.ProbeMediaAsync(effectivePath);
+        var resolvedKind = MediaFormats.InferMediaKind(effectivePath);
+        // If native prober confirmed a real video track with motion duration, never downgrade to Image
+        if (probe.Success && probe.HasVideo && probe.DurationSeconds > 0.15 && resolvedKind != MediaKind.Audio)
+        {
+            string ext = Path.GetExtension(effectivePath).ToLowerInvariant();
+            if (!MediaFormats.ImageExtensions.Contains(ext) || ext == ".gif")
+                resolvedKind = MediaKind.Video;
+        }
+        else if (probe.Success && !probe.HasVideo && probe.HasAudio)
+        {
+            resolvedKind = MediaKind.Audio;
+        }
+
         int beforeCount = Session.Project.MediaBin.Count;
         bool wasTimelineEmpty = Session.Project.Timeline.Tracks.Sum(t => t.Clips.Count) == 0;
 
         Exec("media.import", new
         {
             filePath = effectivePath,
+            kind = resolvedKind.ToString(),
             width = probe.Width,
             height = probe.Height,
             fps = probe.Fps,
